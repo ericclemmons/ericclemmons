@@ -4,7 +4,7 @@ import fs from 'node:fs'
 
 const games = new URL('../../games/', import.meta.url)
 const dist = new URL('dist/', import.meta.url)
-const origin = process.env.ARCADE_ORIGIN ?? 'https://arcade.ericclemmons.workers.dev'
+const origin = process.env.ARCADE_ORIGIN ?? 'https://arcade.ericclemmons.com'
 
 const esc = (s = '') =>
   String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
