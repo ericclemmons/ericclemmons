@@ -1,0 +1,240 @@
+/// Scene generation: three layouts, filled differently for every seed.
+namespace pile
+
+/// Distance from a tractor's centre back to its trailer's centre.
+pub const TRUCK_GAP: f32 = 7.5
+
+const PAINTS: [u32; 14] = [
+    0xf2f0ea, 0xd9dbdd, 0x2a2d33, 0x8e959c, 0xb3202a, 0x1f4e8c, 0x3b6ea5,
+    0xd96a1c, 0x5a6b4a, 0xe0b23a, 0x6e2435, 0x2f7f79, 0xc9b28f, 0x14161a,
+]
+
+fn World.pick(mut w: World) -> u32 {
+    let r: f32 = w.rnd()
+    if w.mix == 1 { r = r * 0.86 }
+    if w.mix == 2 && r > 0.66 { return CAB }
+    if w.mix == 3 && r > 0.6 { return if r < 0.88 { BUS } else { CAB } }
+    if w.mix == 4 && r > 0.55 { return if r < 0.75 { BOXTRUCK } else { CAB } }
+    if r < 0.35 { return SEDAN }
+    if r < 0.53 { return SUV }
+    if r < 0.66 { return PICKUP }
+    if r < 0.76 { return VAN }
+    if r < 0.81 { return BUS }
+    if r < 0.88 { return BOXTRUCK }
+    CAB
+}
+
+fn World.colour(mut w: World, i: u64) {
+    let k: u32 = w.bodies[i].kind
+    let c: u32 = PAINTS[(w.rnd() * 13.99).to_u64()]
+    if k == SEDAN && w.rnd() < 0.16 { c = 0xf5b800 }
+    if k == BUS { c = if w.rnd() < 0.5 { 0xf0a500 } else { 0x2b6cb0 } }
+    if k == TANKER { c = if w.rnd() < 0.5 { 0xdfe3e6 } else { 0xc8372d } }
+    if k == TRAILER || k == BOXTRUCK { c = if w.rnd() < 0.6 { 0xeeeeea } else { 0x2f6f4f } }
+    if k == BARREL { c = 0xc8321e }
+    w.bodies[i].paint = c
+}
+
+/// Put one vehicle (or a truck and its trailer) with its nose at `s` along a lane.
+/// Returns the road length it takes up, or 0 when the pool is full.
+pub fn World.enter(mut w: World, lane: u64, s: f32, kind: u32, mode: u32) -> f32 {
+    let l: Lane = w.lanes[lane]
+    let yaw: f32 = 0.0
+    if l.axis == 0 { yaw = if l.dir > 0.0 { -1.57079633 } else { 1.57079633 } } else if l.dir > 0.0 { yaw = PI }
+    let h = spec(kind).h
+    let at: f32 = (s - h.z) * l.dir
+    let p = if l.axis == 0 { v3(at, h.y + 0.01, l.c) } else { v3(l.c, h.y + 0.01, at) }
+    let i: u64 = w.place(kind, p, yaw, mode)
+    if i >= MAXB { return 0.0 }
+    w.colour(i)
+    w.bodies[i].lane = lane.to_u32()
+    let c: f32 = l.speed * w.range(0.9, 1.12)
+    w.bodies[i].cruise = c
+    if mode == DRIVE { w.bodies[i].spd = c }
+    w.bodies[i].alert = if w.rnd() < 0.5 { w.range(0.1, 0.7) } else { 99.0 }
+    if kind != CAB { return h.z * 2.0 }
+    let tk: u32 = if w.rnd() < (if w.mix == 2 { 0.9 } else if w.mix == 4 { 0.4 } else { 0.62 }) { TANKER } else { TRAILER }
+    let th = spec(tk).h
+    let ta: f32 = (s - h.z - TRUCK_GAP) * l.dir
+    let tp = if l.axis == 0 { v3(ta, th.y + 0.02, l.c) } else { v3(l.c, th.y + 0.02, ta) }
+    let j: u64 = w.place(tk, tp, yaw, mode)
+    if j >= MAXB { return h.z * 2.0 }
+    w.colour(j)
+    w.bodies[j].lane = lane.to_u32()
+    w.bodies[j].mate = i.to_u32()
+    w.bodies[i].mate = j.to_u32()
+    h.z + TRUCK_GAP + th.z
+}
+
+fn World.lane(mut w: World, axis: u32, dir: f32, c: f32, s0: f32, s1: f32, speed: f32, gap: f32, late: u32) -> u64 {
+    let i: u64 = w.n_lane.to_u64()
+    let wait: f32 = w.range(0.2, 1.4)
+    w.lanes[i] = Lane { axis, dir, c, y: 0.0, s0, s1, speed, gap, late, wait, shut: 0, pad: 0 }
+    w.n_lane += 1
+    i
+}
+
+fn World.fill(mut w: World, lane: u64, from: f32, to: f32, gap: f32, mode: u32) {
+    let s: f32 = to - w.range(0.0, gap)
+    let tries: u64 = 0
+    while s > from && tries < 40 {
+        tries += 1
+        let kind: u32 = w.pick()
+        let used: f32 = w.enter(lane, s, kind, mode)
+        if used <= 0.0 { return }
+        s -= used + gap * w.range(0.55, 1.5)
+    }
+}
+
+fn World.wall(mut w: World, c: V3, h: V3, kind: u32) {
+    if w.n_solid.to_u64() >= MAXS { return }
+    w.solids[w.n_solid.to_u64()] = Solid { c, h, kind, pad: 0 }
+    w.n_solid += 1
+}
+
+fn World.stand(mut w: World, kind: u32, x: f32, z: f32, yaw: f32) -> u64 {
+    let i: u64 = w.place(kind, v3(x, spec(kind).h.y + 0.01, z), yaw, PARKED)
+    if i < MAXB { w.colour(i) }
+    i
+}
+
+/// Fuel stop: a parked tanker, drums and a few customers.
+fn World.fuel_stop(mut w: World, x: f32, z: f32, side: f32) {
+    let _ = w.stand(TANKER, x + side * 3.0, z - 6.5, 1.57079633)
+    for k in 0..9u64 {
+        let bx: f32 = x + side * (-3.0 + (k % 3).to_f32() * 0.85)
+        let _ = w.stand(BARREL, bx, z - 1.4 + (k / 3).to_f32() * 0.85, 0.0)
+    }
+    let _ = w.stand(SUV, x + side * 1.0, z + 5.0, 1.4)
+    let _ = w.stand(SEDAN, x + side * 7.5, z + 4.6, 1.7)
+    let _ = w.stand(PICKUP, x + side * 5.0, z + 9.0, 1.57)
+}
+
+fn World.token(mut w: World, kind: u32, x: f32, y: f32, z: f32) {
+    if w.n_tok.to_u64() >= MAXT { return }
+    w.tokens[w.n_tok.to_u64()] = Token { p: v3(x, y, z), kind, on: 1, pad: 0 }
+    w.n_tok += 1
+}
+
+/// Scene 0: run the red light into a six-lane cross street.
+fn World.junction(mut w: World) {
+    let d: f32 = 250.0
+    w.hub = d
+    w.road_w = 7.6
+    let sp: f32 = w.range(15.0, 21.0)
+    for k in 0..3u64 {
+        let off: f32 = 2.0 + 3.6 * k.to_f32()
+        let gap: f32 = w.range(8.0, 19.0)
+        let a: u64 = w.lane(0, 1.0, off - d, -230.0, 165.0, sp + w.sgn() * 3.0, gap, 0)
+        w.fill(a, -225.0, 150.0, gap, DRIVE)
+        gap = w.range(8.0, 19.0)
+        let b: u64 = w.lane(0, -1.0, -d - off, -230.0, 165.0, sp + w.sgn() * 3.0, gap, 0)
+        w.fill(b, -225.0, 150.0, gap, DRIVE)
+    }
+    // Waiting at the far light, facing us (they travel toward +z), with more pulling up behind them.
+    for k in 0..2u64 {
+        let l: u64 = w.lane(1, 1.0, -1.9 - 3.7 * k.to_f32(), -d - 230.0, -d + 200.0, 15.0, 30.0, 0)
+        w.fill(l, -d - 70.0, -d - 14.5, 2.2, PARKED)
+    }
+    // Stopped on our side, in the outer lane only.
+    let near: u64 = w.lane(1, -1.0, 5.6, 0.0, d + 200.0, 24.0, 26.0, 1)
+    if w.rnd() < 0.7 { w.fill(near, d - 34.0, d - 14.0, 2.4, PARKED) }
+    let _ = w.lane(1, -1.0, 1.9, 0.0, d + 200.0, 25.0, 30.0, 1)
+    if w.rnd() < 0.55 {
+        w.ramp_x = if w.rnd() < 0.5 { 1.9 } else { -1.9 }
+        w.ramp_d = d - w.range(62.0, 78.0)
+        w.ramp_len = 15.0
+        w.ramp_h = w.range(1.5, 2.1)
+        w.token(1, w.ramp_x, w.ramp_h + 3.2, -(w.ramp_d + 38.0))
+    } else {
+        w.token(1, w.sgn() * 5.5, 1.1, -d + 24.0)
+    }
+    w.token(0, w.sgn() * 5.5, 1.1, -d + 60.0)
+    w.token(0, w.sgn() * 9.0, 1.4, -d - 4.0)
+    let side: f32 = if w.rnd() < 0.5 { 1.0 } else { -1.0 }
+    w.fuel_stop(side * 14.5, -d - 21.0, side)
+    // Corner buildings, clear of the fuel stop.
+    w.wall(v3(-side * 30.0, 9.0, -d - 31.0), v3(17.0, 9.0, 16.0), 1)
+    w.wall(v3(side * 31.0, 7.0, -d + 32.0), v3(18.0, 7.0, 17.0), 1)
+    w.wall(v3(-side * 30.0, 11.0, -d + 32.0), v3(17.0, 11.0, 17.0), 1)
+    w.wall(v3(side * 40.0, 6.0, -d - 44.0), v3(18.0, 6.0, 16.0), 1)
+}
+
+/// Scene 1: the overpass is out. Fly off the end into the freeway below.
+fn World.overpass(mut w: World) {
+    let d: f32 = 262.0
+    w.hub = d
+    w.road_w = 6.2
+    w.deck_h = 8.0
+    w.deck_end = d - w.range(58.0, 66.0)
+    let sp: f32 = w.range(21.0, 28.0)
+    for k in 0..4u64 {
+        let off: f32 = 3.0 + 3.7 * k.to_f32()
+        let gap: f32 = w.range(9.0, 20.0)
+        let a: u64 = w.lane(0, 1.0, off - d, -235.0, 175.0, sp - 1.6 * k.to_f32(), gap, 0)
+        w.fill(a, -230.0, 160.0, gap, DRIVE)
+        gap = w.range(9.0, 20.0)
+        let b: u64 = w.lane(0, -1.0, -d - off, -235.0, 175.0, sp - 1.6 * k.to_f32(), gap, 0)
+        w.fill(b, -230.0, 160.0, gap, DRIVE)
+    }
+    w.token(1, w.sgn() * 4.5, 9.4, -(w.deck_end + 14.0))
+    w.token(0, w.sgn() * 4.5, 9.2, -120.0)
+    w.token(0, w.sgn() * 7.0, 5.0, -(w.deck_end + 44.0))
+    let side: f32 = if w.rnd() < 0.5 { 1.0 } else { -1.0 }
+    w.fuel_stop(side * 3.0, -d - 33.0, side)
+    let _ = w.stand(BOXTRUCK, -side * 9.0, -d - 31.0, 0.0)
+    let _ = w.stand(TANKER, -side * 13.5, -d - 33.0, 0.0)
+    let _ = w.stand(VAN, -side * 18.0, -d - 30.0, 0.0)
+    w.wall(v3(0.0, 6.0, -d - 62.0), v3(60.0, 6.0, 8.0), 2)
+}
+
+/// Scene 2: rush hour. Thread moving traffic, take the ramp, land in the jam.
+fn World.freeway(mut w: World) {
+    let d: f32 = 330.0
+    w.hub = d
+    w.road_w = 7.6
+    let ramp: u64 = (w.rnd() * 3.99).to_u64()
+    w.ramp_x = -5.55 + 3.7 * ramp.to_f32()
+    w.ramp_d = d - w.range(104.0, 116.0)
+    w.ramp_len = 17.0
+    w.ramp_h = w.range(1.7, 2.3)
+    for k in 0..4u64 {
+        let c: f32 = -5.55 + 3.7 * k.to_f32()
+        let late: u32 = if k == ramp { 2 } else { 1 }
+        let l: u64 = w.lane(1, -1.0, c, 0.0, d + 300.0, w.range(20.0, 25.0), 24.0, late)
+        w.fill(l, d - w.range(14.0, 32.0), d + 62.0, 2.6, PARKED)
+        if k != ramp { w.fill(l, 95.0, d - 125.0, 46.0, DRIVE) }
+    }
+    for k in 0..4u64 {
+        let c: f32 = -12.6 - 3.7 * k.to_f32()
+        let gap: f32 = w.range(12.0, 24.0)
+        let l: u64 = w.lane(1, 1.0, c, -d - 230.0, -90.0, w.range(22.0, 29.0), gap, 0)
+        w.fill(l, -d - 225.0, -d + 110.0, gap, DRIVE)
+    }
+    // Median barrier with a gap at the jam, so the fire can jump it.
+    w.wall(v3(-9.0, 0.5, -(d - 25.0) * 0.5), v3(0.3, 0.5, (d - 25.0) * 0.5), 3)
+    w.wall(v3(-9.0, 0.5, -d - 190.0), v3(0.3, 0.5, 150.0), 3)
+    w.wall(v3(9.4, 0.5, -d + 20.0), v3(0.3, 0.5, d), 3)
+    w.wall(v3(-27.0, 0.5, -d + 20.0), v3(0.3, 0.5, d), 3)
+    w.token(1, w.ramp_x, w.ramp_h + 4.6, -(w.ramp_d + 48.0))
+    w.token(0, w.sgn() * 6.0, 1.1, -110.0)
+    w.token(0, w.sgn() * 6.0, 1.1, -190.0)
+}
+
+/// `code` is the scene in the low byte and the traffic mix above it.
+pub fn World.build(mut w: World, seed: u32, code: u32) {
+    let scene: u32 = code & 255
+    w.mix = code >> 8
+    w.seed = seed
+    w.rng = seed | 1
+    for _i in 0..12u64 { let _ = w.next() }
+    w.scene = scene
+    w.mult = 1.0
+    w.ts = 1.0
+    w.need = 4.0
+    if scene == 0 { w.junction() } else if scene == 1 { w.overpass() } else { w.freeway() }
+    let i: u64 = w.place(PLAYER, v3(if scene == 0 { 1.9 } else { 0.0 }, w.deck_h + 0.58, 0.0), 0.0, HERO)
+    w.bodies[i].paint = 0xff6a08
+    for k in 1..MAXB { if w.bodies[k].mode == FREE { w.bodies[k].mate = NONE } }
+    w.shape()
+}

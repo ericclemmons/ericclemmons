@@ -1,0 +1,197 @@
+/// The town around the crash: rolling ground, street furniture that snaps, and buildings that burn.
+///
+/// Physics runs on a flat plane. `rise` is the height of the real ground above it, so everything the
+/// renderer draws is lifted by that much. Slope and curvature come back in as forces: wrecks slide
+/// downhill, and a fast car leaves the road over a crest.
+namespace pile
+
+const EASE: f32 = 6.0
+
+@inline fn Ramp.t(r: Ramp, x: f32) -> f32 { clampf((x - r.at) * r.inv, 0.0, 1.0) }
+@inline fn Ramp.y(r: Ramp, x: f32) -> f32 { let t: f32 = r.t(x); r.amp * t * t * (3.0 - 2.0 * t) }
+@inline fn Ramp.dy(r: Ramp, x: f32) -> f32 { let t: f32 = r.t(x); r.amp * r.inv * EASE * t * (1.0 - t) }
+@inline fn Ramp.ddy(r: Ramp, x: f32) -> f32 {
+    let t: f32 = r.t(x)
+    if t <= 0.0 || t >= 1.0 { return 0.0 }
+    r.amp * r.inv * r.inv * (EASE - 2.0 * EASE * t)
+}
+
+/// Grade along the road (positive climbs away from the start).
+pub fn World.grade(w: World, z: f32) -> f32 {
+    let s: f32 = 0.0
+    for i in 0..4u64 { s += w.hill[i].dy(-z) }
+    s
+}
+/// Downhill pull at (x, z), as a horizontal acceleration.
+pub fn World.pull(w: World, x: f32, z: f32) -> V3 {
+    v3((w.side[1].dy(-x) - w.side[0].dy(x)) * 13.0, 0.0, w.grade(z) * 13.0)
+}
+/// Extra gravity felt when following the ground at velocity `v`: negative over crests, positive in dips.
+pub fn World.bend(w: World, p: V3, v: V3) -> f32 {
+    let s: f32 = 0.0
+    for i in 0..4u64 { s += w.hill[i].ddy(-p.z) }
+    s * v.z * v.z + (w.side[0].ddy(p.x) + w.side[1].ddy(-p.x)) * v.x * v.x
+}
+
+fn World.ramp(mut w: World, i: u64, at: f32, wid: f32, amp: f32) { w.hill[i] = Ramp { at, inv: 1.0 / wid, amp, pad: 0.0 } }
+fn World.flank(mut w: World, i: u64, at: f32, wid: f32, amp: f32) { w.side[i] = Ramp { at, inv: 1.0 / wid, amp, pad: 0.0 } }
+
+/// Lay out the hills: up to a crest, then the road falls away through the crash site, which also tilts from side to side.
+/// ramp 0 climbs to the crest, 1 drops through the junction, 3 climbs out behind; 2 is spare.
+pub fn World.shape(mut w: World) {
+    let keep: u32 = w.rng
+    let hub: f32 = w.hub
+    let look: u32 = w.seed % 4
+    let tilt: f32 = if w.seed / 4 % 2 == 0 { 1.0 } else { -1.0 }
+    if w.scene == 0 {
+        let fall: f32 = if look == 0 { w.range(13.0, 15.0) } else { w.range(15.0, 20.0) }
+        w.ramp(0, 12.0, hub - 92.0, w.range(5.0, 9.0))
+        w.ramp(1, hub - 68.0, 142.0, -fall)
+        w.ramp(3, hub + 104.0, 210.0, w.range(20.0, 28.0))
+        if look == 0 {
+            // Sea on the left, far enough down to be under the lowest stretch of road.
+            w.flank(0, -26.0, 170.0, w.range(13.0, 17.0))
+            w.flank(1, 34.0, 62.0, -fall * 0.5 - 1.6)
+            w.sea = 1.0
+        } else {
+            w.flank(0, -30.0, 180.0, tilt * w.range(12.0, 17.0))
+            w.flank(1, 34.0, 180.0, -tilt * w.range(9.0, 14.0))
+        }
+    } else if w.scene == 1 {
+        w.ramp(0, 15.0, 165.0, -w.range(9.0, 13.0))
+        w.ramp(1, hub - 132.0, 170.0, -w.range(7.0, 10.0))
+        w.ramp(3, hub + 104.0, 210.0, w.range(18.0, 26.0))
+        w.flank(0, -40.0, 200.0, tilt * w.range(11.0, 15.0))
+        w.flank(1, 44.0, 190.0, -tilt * w.range(8.0, 12.0))
+    } else {
+        w.ramp(0, 8.0, hub - 92.0, w.range(5.0, 9.0))
+        w.ramp(1, hub - 72.0, 152.0, -w.range(14.0, 18.0))
+        w.ramp(3, hub + 104.0, 240.0, w.range(20.0, 28.0))
+        w.flank(0, -30.0, 200.0, tilt * w.range(9.0, 13.0))
+        w.flank(1, 50.0, 190.0, w.range(-9.0, 9.0))
+    }
+    let s: f32 = w.side[0].y(0.0) + w.side[1].y(0.0)
+    for i in 0..4u64 { s += w.hill[i].y(hub) }
+    w.base = -s
+    w.rng = keep
+}
+
+fn World.bill(mut w: World, p: V3, amount: f32) {
+    w.property += amount
+    w.damage += amount
+    if amount > 900.0 { w.emit(EV_MONEY, p, amount, 1.0) }
+}
+
+/// Snap a lamp, tree, sign or hydrant off at the root.
+pub fn World.knock(mut w: World, i: u64, dx: f32, dz: f32) {
+    let p: Post = w.posts[i]
+    if p.down != 0 { return }
+    let l: f32 = maxf(std.f32.sqrt(dx * dx + dz * dz), 0.001)
+    w.posts[i].down = 1
+    w.posts[i].dx = dx / l
+    w.posts[i].dz = dz / l
+    let at = v3(p.x, 1.0, p.z)
+    w.snapped += 1
+    w.quiet = minf(w.quiet, 1.0)
+    w.bill(at.add(v3(0.0, 1.0, 0.0)), p.value)
+    w.sparks(at, v3(dx / l * 4.0, 2.0, dz / l * 4.0), if p.kind == 1 { 4 } else { 14 })
+    w.puff(at, 3)
+    if p.kind == 2 { w.spray = 6.0; w.spray_at = v3(p.x, 0.2, p.z) }
+    w.emit(EV_KNOCK, at, i.to_f32(), p.value)
+}
+
+/// Wrecks sweep up any post under them.
+pub fn World.sweep(mut w: World) {
+    for k in 0..w.n_post.to_u64() {
+        let p: Post = w.posts[k]
+        if p.down != 0 { continue }
+        for a in 0..w.n_act.to_u64() {
+            let i: u64 = w.act[a].to_u64()
+            if !w.bodies[i].lively() { continue }
+            let b: Body = w.bodies[i]
+            let d = v3(p.x - b.p.x, 0.0, p.z - b.p.z)
+            if d.dot(d) > (b.r + p.r) * (b.r + p.r) || b.p.y - b.r > p.h || b.v.dot(b.v) < 9.0 { continue }
+            let l = b.to_local(d)
+            if absf(l.x) > b.h.x + p.r || absf(l.z) > b.h.z + p.r { continue }
+            w.knock(k, b.v.x, b.v.z)
+            let give: f32 = 1.0 - 0.22 * minf(1.0, 1900.0 * b.im)
+            w.bodies[i].v = b.v.scale(give)
+            break
+        }
+    }
+}
+
+/// Damage to a wall: a scorched, broken patch at `at`, facing `n`.
+pub fn World.scorch(mut w: World, i: u64, at: V3, n: V3, size: f32, force: f32) {
+    let b: Bld = w.blds[i]
+    let got: f32 = minf(b.left, b.value * force)
+    w.blds[i].left = b.left - got
+    w.blds[i].cool = 0.35
+    let slot: u64 = 99
+    for k in 0..MAXK {
+        if w.scars[k].r > 0.0 && w.scars[k].p.sub(at).len() < 3.0 { slot = k }
+    }
+    if slot < MAXK {
+        w.scars[slot].r = minf(9.0, w.scars[slot].r + size * 0.4)
+    } else {
+        slot = w.next_k.to_u64()
+        w.next_k = (w.next_k + 1) % MAXK.to_u32()
+        w.scars[slot] = Scar { p: at, r: size }
+    }
+    w.scar_n[slot] = Scar { p: n, r: if size > 2.2 { w.range(5.0, 11.0) } else { 0.0 } }
+    for _k in 0..(size * 3.0).to_u64() {
+        let u = v3(n.x * w.range(3.0, 11.0) + w.sgn() * 4.0, w.range(1.0, 7.0), n.z * w.range(3.0, 11.0) + w.sgn() * 4.0)
+        let s = v3(w.range(0.08, 0.3), w.range(0.05, 0.16), w.range(0.08, 0.36))
+        let from = at.add(v3(w.sgn() * size * 0.5, w.range(0.0, 1.0) * size * 0.7, w.sgn() * size * 0.5)).mad(n, 0.4)
+        w.chunk(0, from, u, s, if w.rnd() < 0.3 { 0x9ab0b8 } else { b.paint }, 0.0)
+    }
+    w.puff(at.mad(n, 0.8), (size * 1.6).to_u64())
+    if got > 0.0 { w.bill(at.mad(n, 1.0), got) }
+}
+
+/// A blast at `p` reaching `blast` metres: walls and street furniture.
+pub fn World.wreck_town(mut w: World, p: V3, blast: f32) {
+    for k in 0..w.n_post.to_u64() {
+        let dx: f32 = w.posts[k].x - p.x
+        let dz: f32 = w.posts[k].z - p.z
+        let r: f32 = blast * 0.5
+        if w.posts[k].down == 0 && dx * dx + dz * dz < r * r { w.knock(k, dx, dz) }
+    }
+    for i in 0..w.n_bld.to_u64() {
+        let b: Bld = w.blds[i]
+        let q = v3(clampf(p.x, b.c.x - b.h.x, b.c.x + b.h.x), clampf(p.y, 1.2, b.c.y + b.h.y), clampf(p.z, b.c.z - b.h.z, b.c.z + b.h.z))
+        let d = p.sub(q)
+        let l: f32 = maxf(d.len(), 0.3)
+        let reach: f32 = blast * 0.95
+        if l > reach { continue }
+        let f: f32 = 1.0 - l / reach
+        w.scorch(i, q, v3(d.x / l, 0.0, d.z / l), 1.1 + blast * 0.26 * f, 0.05 + 0.3 * f)
+    }
+}
+
+/// Fires inside broken buildings and the burst hydrant.
+pub fn World.smoulder(mut w: World, dt: f32) {
+    for i in 0..w.n_bld.to_u64() { w.blds[i].cool = maxf(0.0, w.blds[i].cool - dt) }
+    for k in 0..MAXK {
+        let n: Scar = w.scar_n[k]
+        if n.r <= 0.0 { continue }
+        w.scar_n[k].r = n.r - dt
+        if w.rnd() > dt * 24.0 { continue }
+        let s: Scar = w.scars[k]
+        let at = s.p.add(v3(n.p.z * w.sgn() * s.r * 0.5, w.sgn() * s.r * 0.3, -n.p.x * w.sgn() * s.r * 0.5)).mad(n.p, 0.3)
+        let hot: f32 = minf(1.0, n.r * 0.25)
+        let life: f32 = w.range(0.4, 0.9)
+        w.part(0, at, v3(n.p.x * 1.6, w.range(1.5, 3.5), n.p.z * 1.6), w.range(0.6, 1.3) * hot, 0.9, life)
+        if w.rnd() < 0.25 {
+            let sl: f32 = w.range(1.4, 2.6)
+            w.part(1, at.add(v3(0.0, 1.6, 0.0)), v3(n.p.x, 4.0, n.p.z), 0.9, 1.3, sl)
+        }
+    }
+    if w.spray > 0.0 {
+        w.spray -= dt
+        for _k in 0..2u64 {
+            let life: f32 = w.range(0.5, 1.0)
+            w.part(4, w.spray_at, v3(w.sgn() * 1.4, w.range(9.0, 15.0), w.sgn() * 1.4), 0.35, 1.4, life)
+        }
+    }
+}

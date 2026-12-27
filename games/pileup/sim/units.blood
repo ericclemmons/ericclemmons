@@ -1,0 +1,151 @@
+/// First responders. After the crash a police car, a fire engine and an ambulance come up the road, weave through
+/// the wreckage and park as near the player's wreck as they can get. A responder is an ordinary body whose seed is
+/// 2 or more; the first two decimals of (seed - 2) say which unit it is.
+namespace pile
+
+const SLOT: f32 = 0.25
+
+@inline pub fn Body.unit(b: Body) -> bool { b.seed >= 2.0 }
+
+/// Half the length a body covers along the flat direction `u`.
+@inline fn Body.across(b: Body, u: V3) -> f32 { absf(b.ax.dot(u)) * b.h.x + absf(b.ay.dot(u)) * b.h.y + absf(b.az.dot(u)) * b.h.z }
+
+/// Send unit `k` (0 police, 1 fire engine, 2 ambulance). Returns false when there is no room for it yet.
+fn World.dispatch(mut w: World, k: u32) -> bool {
+    let kind: u32 = if k == 0 { SEDAN } else if k == 1 { BOXTRUCK } else { VAN }
+    let h = spec(kind).h
+    let p = v3(0.0, h.y + 0.01, maxf(-w.hub + 150.0, minf(w.bodies[0].p.z + 120.0, 0.0)))
+    let yaw: f32 = 0.0
+    if w.scene == 1 {
+        // Along the hard shoulder beyond the freeway, from the side the wreck is further from.
+        let side: f32 = if w.bodies[0].p.x > 0.0 { -1.0 } else { 1.0 }
+        if w.unit_n > 0 { side = w.unit_dir }
+        w.unit_dir = side
+        yaw = -1.57079633 * side
+        if side < 0.0 { yaw = 1.57079633 }
+        p = v3(-140.0 * side, h.y + 0.01, -w.hub - 18.0)
+        w.unit_lo = if side > 0.0 { -w.hub - 22.5 } else { w.hub + 16.6 }
+        w.unit_hi = if side > 0.0 { -w.hub - 16.6 } else { w.hub + 22.5 }
+    } else {
+        w.unit_lo = if w.scene == 0 { -6.0 } else { -6.4 }
+        w.unit_hi = if w.scene == 0 { 6.0 } else { 7.8 }
+        // On the wrong side of the road, past whatever is queueing.
+        p.x = if w.scene == 2 && k == 1 { 1.9 } else if k < 2 { -1.9 } else { -4.8 }
+    }
+    for j in 1..MAXB {
+        if w.bodies[j].mode == FREE { continue }
+        let d = w.bodies[j].p.sub(p)
+        let r: f32 = w.bodies[j].r + h.z + 1.0
+        if d.dot(d) < r * r { return false }
+    }
+    let i: u64 = w.place(kind, p, yaw, DRIVE)
+    if i >= MAXB { return false }
+    let value: f32 = if k == 0 { 40000.0 } else if k == 1 { 90000.0 } else { 45000.0 }
+    w.bodies[i].value = value
+    w.bodies[i].full = value
+    // Full tanks and oxygen bottles: a wreck landing on one is enough.
+    w.bodies[i].hp = 5.0
+    w.bodies[i].paint = if k == 1 { 0xc4160f } else { 0xf4f4f0 }
+    w.bodies[i].seed = 2.0 + SLOT * k.to_f32() + 0.2 * w.rnd()
+    w.bodies[i].spd = 24.0
+    w.bodies[i].cruise = yaw
+    true
+}
+
+/// Clear road ahead of body `i` if it drove along lateral position `c`, up to 45 metres.
+fn World.clear(w: World, i: u64, fwd: V3, right: V3, c: f32) -> f32 {
+    let b: Body = w.bodies[i]
+    let best: f32 = 45.0
+    let half: f32 = b.h.x + 0.3
+    let base: f32 = b.p.dot(right)
+    for j in 0..MAXB {
+        if j == i || w.bodies[j].mode == FREE { continue }
+        let o: Body = w.bodies[j]
+        if o.p.y - o.across(v3(0.0, 1.0, 0.0)) > 3.4 { continue }
+        let d = o.p.sub(b.p)
+        let along: f32 = d.dot(fwd)
+        if along < -9.0 || along > 60.0 { continue }
+        if absf(base + d.dot(right) - c) > half + o.across(right) { continue }
+        let gap: f32 = along - b.h.z - o.across(fwd)
+        if along < 0.0 && gap < -2.0 * b.h.z - 2.0 * o.across(fwd) { continue }
+        if along < 0.0 && absf(c - base) < 0.5 { continue }
+        best = minf(best, maxf(gap, 0.0))
+    }
+    for j in 0..w.n_post.to_u64() {
+        let o: Post = w.posts[j]
+        if o.down != 0 { continue }
+        let d = v3(o.x - b.p.x, 0.0, o.z - b.p.z)
+        let along: f32 = d.dot(fwd)
+        if along < 0.0 || along > 60.0 || absf(base + d.dot(right) - c) > half + o.r { continue }
+        best = minf(best, maxf(along - b.h.z - o.r, 0.0))
+    }
+    if w.scene != 1 && w.ramp_h > 0.0 && absf(c - w.ramp_x) < 2.4 + half {
+        let along: f32 = b.p.z + w.ramp_d + w.ramp_len
+        if along > -w.ramp_len - b.h.z { best = minf(best, maxf(along - b.h.z, 0.0)) }
+    }
+    best
+}
+
+fn World.approach(mut w: World, i: u64, dt: f32) {
+    let b: Body = w.bodies[i]
+    let yaw: f32 = b.cruise
+    let q0 = Quat.yaw(yaw)
+    let fwd = q0.az().scale(-1.0)
+    let right = q0.ax()
+    let lat: f32 = b.p.dot(right)
+    let k: f32 = (b.seed - 2.0) / SLOT
+    let short: f32 = 9.0 + 6.0 * k.to_u32().to_f32()
+    let left: f32 = w.bodies[0].p.sub(b.p).dot(fwd) - short
+    // The junction itself is as far as they go.
+    if w.scene == 0 { left = minf(left, b.p.z + w.hub + 14.0) }
+    let go: f32 = lat
+    let top: f32 = -1000.0
+    let c: f32 = w.unit_lo
+    while c <= w.unit_hi {
+        let s: f32 = minf(w.clear(i, fwd, right, c), 45.0) - absf(c - lat) * 1.3
+        if s > top { top = s; go = c }
+        c += 0.8
+    }
+    let free: f32 = minf(w.clear(i, fwd, right, lat) - 1.6, left)
+    let want: f32 = minf(31.0, std.f32.sqrt(18.0 * maxf(free, 0.0)))
+    let s: f32 = b.spd
+    if want < s { s = maxf(want, s - 17.0 * dt) } else { s = minf(want, s + 9.0 * dt) }
+    let vx: f32 = clampf((go - lat) * 2.2, -6.5, 6.5) * minf(1.0, s / 7.0)
+    w.bodies[i].brake = if want < b.spd - 0.3 { 1.0 } else { 0.0 }
+    w.bodies[i].spd = s
+    w.bodies[i].v = fwd.scale(s).mad(right, vx)
+    w.bodies[i].p = b.p.mad(w.bodies[i].v, dt)
+    w.bodies[i].q = Quat.yaw(yaw - vx / maxf(s, 9.0) * 0.8).unit()
+    w.bodies[i].axes()
+    if s < 0.35 && (left < 1.0 || free < 1.0) {
+        w.bodies[i].mode = PARKED
+        w.bodies[i].spd = 0.0
+        w.bodies[i].v = v3(0.0, 0.0, 0.0)
+        w.quiet = 0.0
+        w.unit_in += 1
+        // Their arrival is the last chance: the blast is ready at once.
+        if w.unit_in == 1 && w.ready == 0 { w.charge = maxf(w.charge, w.need) }
+        w.emit(EV_UNIT, b.p, k, 1.0)
+    }
+}
+
+pub fn World.units(mut w: World, dt: f32) {
+    if w.crashed == 0 || w.done != 0 { return }
+    w.unit_t -= dt
+    if w.unit_n < 3 && w.unit_t <= 0.0 && w.since > 1.6 && w.since < 15.0 {
+        w.unit_t = 0.2
+        if w.dispatch(w.unit_n) {
+            w.unit_t = 1.1
+            if w.unit_n == 0 { w.emit(EV_UNIT, w.bodies[0].p, 0.0, 0.0) }
+            w.unit_n += 1
+        }
+    }
+    w.inbound = 0
+    for i in 1..MAXB {
+        if w.bodies[i].mode != DRIVE || !w.bodies[i].unit() { continue }
+        w.approach(i, dt)
+        w.inbound += 1
+    }
+    // Nobody rings the bell while help is still on its way.
+    if w.inbound > 0 && w.since < 22.0 { w.quiet = 0.0 }
+}

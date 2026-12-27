@@ -1,0 +1,14 @@
+{
+  "name": "@ericclemmons/arcade",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "preview": "wrangler dev --ip 0.0.0.0",
+    "publish:live": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4.92.0"
+  }
+}

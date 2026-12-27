@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Eric's arcade</title>
+<meta name="description" content="Small games by Eric Clemmons.">
+<!--PREVIEW-->
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'><rect width='8' height='8' rx='2' fill='%231b1c1e'/><path d='M3 2l3.5 2L3 6z' fill='%23ffd23d'/></svg>">
+<link rel="preload" href="/anybody.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+@font-face{font-family:Anybody;src:url(/anybody.woff2) format("woff2");font-weight:100 900;font-stretch:50% 150%;font-display:swap}
+*{box-sizing:border-box;margin:0}
+html{height:100%;scroll-snap-type:y mandatory;scrollbar-width:none;background:#1b1c1e;-webkit-tap-highlight-color:transparent}html::-webkit-scrollbar{display:none}
+body{font:500 18px/1.4 system-ui,sans-serif}a{color:inherit;text-decoration:none}:focus-visible{outline:3px solid currentColor;outline-offset:4px}
+header{position:fixed;z-index:2;top:calc(14px + env(safe-area-inset-top));right:16px}
+header a{display:block;padding:9px 14px;border-radius:99px;background:#1b1c1ecc;color:#fff;font-size:15px;font-weight:600}
+/* One game per screen, in that game's own colors. The art takes whatever the words leave. */
+section{--bg:#1b1c1e;--ink:#fff;--btn:#ffd23d;--btn-ink:#120a06;height:calc(100svh - 26px);scroll-snap-align:start;scroll-snap-stop:always;display:flex;flex-direction:column;background:var(--bg);color:var(--ink);overflow:hidden}
+/* A sliver of the next game shows, so it is clear there is more. */
+section:last-child{height:100svh}
+.art{flex:1;min-height:0;display:block;position:relative}.art video,.art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.art::after{content:"";position:absolute;inset:auto 0 0;height:90px;background:linear-gradient(transparent,var(--bg))}
+.text{position:relative;padding:4px 20px calc(24px + env(safe-area-inset-bottom))}
+h2{font:900 clamp(44px,14.5vw,68px)/.92 Anybody,sans-serif;font-stretch:112%;letter-spacing:-.03em;text-wrap:balance}
+.text p{margin:12px 0 18px;max-width:32em;text-wrap:pretty}
+.play{display:grid;place-items:center;min-height:60px;border-radius:14px;background:var(--btn);color:var(--btn-ink);font-weight:750;font-size:21px}.play:active{scale:.98}
+@media (min-aspect-ratio:1/1){
+ header{right:auto;left:20px}
+ section{flex-direction:row-reverse;align-items:center;justify-content:center;gap:clamp(28px,7vw,120px);padding:0 5vw}
+ .art{flex:none;height:min(86svh,900px);aspect-ratio:9/16;border-radius:28px;overflow:hidden}.art::after{display:none}
+ .text{padding:0;width:min(46vw,560px)}h2{font-size:clamp(44px,8.2vw,124px)}.text p{font-size:clamp(17px,1.7vw,24px);margin:22px 0 28px}.play{width:220px}}
+@media (min-aspect-ratio:1/1) and (max-height:480px){h2{font-size:clamp(34px,13svh,60px)}.text p{margin:10px 0 14px}}
+</style>
+</head>
+<body>
+<header><a href="https://ericclemmons.com">ericclemmons.com</a></header>
+<main>
+<!--GAMES-->
+</main>
+<script>
+const screens = [...document.querySelectorAll('section')]
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
+let now = 0
+// Only the game on screen plays its clip. The address remembers it, so Back from a game returns to the same place.
+const watch = new IntersectionObserver((seen) => {
+  for (const { target, isIntersecting } of seen) {
+    const clip = target.querySelector('video')
+    if (!isIntersecting) { clip?.pause(); continue }
+    now = screens.indexOf(target)
+    if (!calm) clip?.play().catch(() => {})
+    history.replaceState(null, '', now ? '#' + target.id : location.pathname)
+  }
+}, { threshold: 0.6 })
+document.getElementById(location.hash.slice(1))?.scrollIntoView({ behavior: 'instant' })
+screens.forEach((s) => watch.observe(s))
+addEventListener('keydown', (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return
+  const step = { ArrowDown: 1, ArrowRight: 1, PageDown: 1, ArrowUp: -1, ArrowLeft: -1, PageUp: -1 }[e.key]
+  if (step) { e.preventDefault(); screens[now + step]?.scrollIntoView({ behavior: calm ? 'instant' : 'smooth' }) }
+  else if (e.key === 'Enter' && document.activeElement === document.body) screens[now].querySelector('.play').click()
+})
+</script>
+</body>
+</html>

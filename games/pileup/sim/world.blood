@@ -1,0 +1,248 @@
+/// The one flat world both sides share. Every field is 4 bytes, so JS reads it by word index.
+/// Array order and sizes here are mirrored in game/src/sim.js.
+namespace pile
+
+pub const MAXB: u64 = 300
+pub const MAXP: u64 = 2400
+pub const MAXD: u64 = 260
+pub const MAXC: u64 = 1200
+pub const MAXL: u64 = 24
+pub const MAXE: u64 = 96
+pub const MAXS: u64 = 16
+pub const MAXT: u64 = 6
+pub const KINDS: u64 = 11
+pub const MAXO: u64 = 160
+pub const MAXU: u64 = 128
+pub const MAXK: u64 = 12
+
+// Vehicle kinds.
+pub const PLAYER: u32 = 0
+pub const SEDAN: u32 = 1
+pub const SUV: u32 = 2
+pub const PICKUP: u32 = 3
+pub const VAN: u32 = 4
+pub const BUS: u32 = 5
+pub const BOXTRUCK: u32 = 6
+pub const CAB: u32 = 7
+pub const TANKER: u32 = 8
+pub const TRAILER: u32 = 9
+pub const BARREL: u32 = 10
+
+// Body modes.
+pub const FREE: u32 = 0
+pub const DRIVE: u32 = 1
+pub const WRECK: u32 = 2
+pub const HERO: u32 = 3
+pub const PARKED: u32 = 4
+
+// Event types read by JS.
+pub const EV_IMPACT: u32 = 1
+pub const EV_BOOM: u32 = 2
+pub const EV_MONEY: u32 = 3
+pub const EV_TOKEN: u32 = 4
+pub const EV_CRASH: u32 = 5
+pub const EV_READY: u32 = 6
+pub const EV_IGNITE: u32 = 7
+pub const EV_DONE: u32 = 8
+pub const EV_LAND: u32 = 9
+pub const EV_HORN: u32 = 10
+pub const EV_BREAKER: u32 = 11
+pub const EV_KNOCK: u32 = 12
+pub const EV_UNIT: u32 = 13
+
+@repr(C) @derive(Copy)
+pub struct Body {
+    pub p: V3, pub q: Quat, pub v: V3, pub w: V3
+    pub h: V3, pub im: f32, pub ii: V3
+    pub ax: V3, pub ay: V3, pub az: V3
+    pub kind: u32, pub mode: u32, pub lane: u32, pub mate: u32
+    pub spd: f32, pub cruise: f32, pub hp: f32, pub fuse: f32
+    pub boom: u32, pub value: f32, pub full: f32, pub paint: u32
+    pub dent: Quat, pub burnt: f32, pub seed: f32, pub still: f32, pub r: f32
+    pub dv: f32, pub pop: f32, pub pop_t: f32, pub alert: f32
+    pub smolder: f32, pub brake: f32
+}
+
+@repr(C) @derive(Copy)
+pub struct Contact {
+    pub a: u32, pub b: u32
+    pub n: V3, pub ra: V3, pub rb: V3
+    pub jn: f32, pub jt: V3, pub kn: f32, pub bias: f32, pub mu: f32
+}
+
+@repr(C) @derive(Copy)
+pub struct Part {
+    pub p: V3, pub size: f32, pub v: V3, pub grow: f32
+    pub kind: u32, pub life: f32, pub span: f32, pub seed: f32
+}
+
+@repr(C) @derive(Copy)
+pub struct Chunk {
+    pub p: V3, pub v: V3, pub q: Quat, pub w: V3, pub s: V3
+    pub kind: u32, pub life: f32, pub paint: u32, pub burnt: f32
+}
+
+/// One traffic lane. `axis` 0 runs along x, 1 along z; `s` is distance along `dir`.
+@repr(C) @derive(Copy)
+pub struct Lane {
+    pub axis: u32, pub dir: f32, pub c: f32, pub y: f32
+    pub s0: f32, pub s1: f32, pub speed: f32, pub gap: f32
+    pub late: u32, pub wait: f32, pub shut: u32, pub pad: u32
+}
+
+@repr(C) @derive(Copy)
+pub struct Solid { pub c: V3, pub h: V3, pub kind: u32, pub pad: u32 }
+
+@repr(C) @derive(Copy)
+pub struct Token { pub p: V3, pub kind: u32, pub on: u32, pub pad: u32 }
+
+@repr(C) @derive(Copy)
+pub struct Event { pub typ: u32, pub p: V3, pub a: f32, pub b: f32 }
+
+@repr(C) @derive(Copy)
+pub struct Light { pub p: V3, pub power: f32 }
+
+/// GPU instance: position+burnt, quaternion, dents (or debris scale), colour+seed, flags.
+@repr(C) @derive(Copy)
+pub struct Inst {
+    pub p: V3, pub burnt: f32, pub q: Quat, pub dent: Quat
+    pub rgb: V3, pub seed: f32, pub glow: f32, pub brake: f32, pub boom: f32, pub live: f32
+}
+
+/// GPU particle.
+@repr(C) @derive(Copy)
+pub struct Sprite { pub p: V3, pub size: f32, pub kind: f32, pub t: f32, pub rot: f32, pub seed: f32, pub v: V3, pub pad: f32 }
+
+/// One smooth step in the ground: `amp` metres over 1/`inv` metres, starting at `at`.
+@repr(C) @derive(Copy)
+pub struct Ramp { pub at: f32, pub inv: f32, pub amp: f32, pub pad: f32 }
+
+/// Street furniture, filled in by JS from the scenery. Kind 0 metal, 1 tree, 2 hydrant.
+@repr(C) @derive(Copy)
+pub struct Post { pub x: f32, pub z: f32, pub r: f32, pub h: f32, pub kind: u32, pub value: f32, pub down: u32, pub dx: f32, pub dz: f32, pub pad: u32 }
+
+/// A building near the crash, filled in by JS.
+@repr(C) @derive(Copy)
+pub struct Bld { pub c: V3, pub h: V3, pub value: f32, pub left: f32, pub cool: f32, pub paint: u32 }
+
+/// A broken patch of wall (or, in `scar_n`, its outward normal and seconds of fire left).
+@repr(C) @derive(Copy)
+pub struct Scar { pub p: V3, pub r: f32 }
+
+@repr(C)
+pub struct World {
+    // 0..31: header JS reads every frame.
+    pub scene: u32, pub seed: u32, pub time: f32, pub ts: f32
+    pub crashed: u32, pub done: u32, pub damage: f32, pub mult: f32
+    pub wrecks: u32, pub booms: u32, pub chain: u32, pub best_chain: u32
+    pub charge: f32, pub ready: u32, pub since: f32, pub clock: f32
+    pub n_ev: u32, pub n_sprite: u32, pub n_chunk: u32, pub n_solid: u32
+    pub hub: f32, pub ramp_x: f32, pub ramp_d: f32, pub ramp_len: f32
+    pub ramp_h: f32, pub deck_h: f32, pub deck_end: f32, pub road_w: f32
+    pub steer: f32, pub push: f32, pub hold: u32, pub missed: u32
+    // 32..39: private counters.
+    pub rng: u32, pub n_con: u32, pub n_lane: u32, pub next_p: u32
+    pub next_d: u32, pub chain_t: f32, pub slow_t: f32, pub slow_ts: f32
+    // 40..47
+    pub air: u32, pub need: f32, pub quiet: f32, pub next_l: u32
+    pub n_tok: u32, pub flame: f32, pub vx: f32, pub rdt: f32
+    pub kstart: [u32; 12], pub kcount: [u32; 12]
+    pub ev: [Event; 96]
+    pub lights: [Light; 8]
+    pub tokens: [Token; 6]
+    pub solids: [Solid; 16]
+    pub inst: [Inst; 300]
+    pub chunks_out: [Inst; 260]
+    pub sprites: [Sprite; 2400]
+    pub bodies: [Body; 300]
+    // The town: shared with JS both ways.
+    pub hill: [Ramp; 4], pub side: [Ramp; 2]
+    pub base: f32, pub sea: f32, pub property: f32, pub snapped: u32
+    pub n_post: u32, pub n_bld: u32, pub next_k: u32, pub spray: f32
+    pub scars: [Scar; 12]
+    pub scar_n: [Scar; 12]
+    pub posts: [Post; 160]
+    pub blds: [Bld; 128]
+    pub lanes: [Lane; 24]
+    pub contacts: [Contact; 1200]
+    pub parts: [Part; 2400]
+    pub chunks: [Chunk; 260]
+    pub order: [u32; 2400]
+    pub bucket: [u32; 257]
+    // Traffic mix: 0 everyday, 1 light, 2 tanker convoy, 3 buses, 4 truck route.
+    pub mix: u32
+    pub spray_at: V3
+    // Bodies that can hit something this step.
+    pub act: [u32; 300], pub n_act: u32
+    // First responders. The last three words are read by JS from the end of the struct.
+    pub unit_n: u32, pub unit_t: f32, pub unit_dir: f32, pub unit_lo: f32, pub unit_hi: f32, pub unit_in: u32
+    pub inbound: u32, pub unit_hit: u32, pub unit_pay: f32
+}
+
+@overflow(wrap)
+pub fn World.next(mut w: World) -> u32 {
+    let x: u32 = w.rng
+    x ^= x << 13
+    x ^= x >> 17
+    x ^= x << 5
+    w.rng = x
+    x
+}
+/// Uniform in [0, 1).
+@inline pub fn World.rnd(mut w: World) -> f32 { (w.next() >> 8).to_f32() / 16777216.0 }
+@inline pub fn World.range(mut w: World, lo: f32, hi: f32) -> f32 { lo + (hi - lo) * w.rnd() }
+/// Uniform in [-1, 1).
+@inline pub fn World.sgn(mut w: World) -> f32 { w.rnd() * 2.0 - 1.0 }
+
+pub fn World.emit(mut w: World, typ: u32, p: V3, a: f32, b: f32) {
+    if w.n_ev >= 96 { return }
+    w.ev[w.n_ev.to_u64()] = Event { typ, p, a, b }
+    w.n_ev += 1
+}
+
+/// Ask for slow motion; the stronger request wins while both are live.
+pub fn World.slow(mut w: World, ts: f32, secs: f32) {
+    if w.slow_t <= 0.0 || ts <= w.slow_ts {
+        w.slow_ts = ts
+        w.slow_t = maxf(w.slow_t, secs)
+    }
+}
+
+pub fn World.pay(mut w: World, i: u64, amount: f32) {
+    let left: f32 = w.bodies[i].value
+    let got: f32 = minf(left, amount)
+    if got <= 0.0 { return }
+    w.bodies[i].value = left - got
+    if w.bodies[i].unit() { w.unit_pay += got }
+    w.damage += got
+    if w.bodies[i].pop <= 0.0 { w.bodies[i].pop_t = 0.22 }
+    w.bodies[i].pop += got
+}
+
+/// Drivable height under (x, z) for something at height `y`: the raised deck, the ramp, or 0.
+pub fn World.ground(w: World, x: f32, y: f32, z: f32) -> f32 {
+    let d: f32 = -z
+    if w.deck_h > 0.0 && d < w.deck_end && absf(x) < w.road_w + 0.8 && y > w.deck_h - 1.4 { return w.deck_h }
+    if w.ramp_h > 0.0 && absf(x - w.ramp_x) < 2.3 && d > w.ramp_d && d < w.ramp_d + w.ramp_len {
+        let top: f32 = w.ramp_h * (d - w.ramp_d) / w.ramp_len
+        if y > top - 0.9 { return top }
+    }
+    0.0
+}
+
+@repr(C) @derive(Copy)
+pub struct Spec { pub h: V3, pub mass: f32, pub hp: f32, pub value: f32, pub blast: f32 }
+
+pub fn spec(kind: u32) -> Spec {
+    if kind == PLAYER { return Spec { h: v3(0.97, 0.58, 2.25), mass: 1900.0, hp: 1000000.0, value: 14000.0, blast: 15.0 } }
+    if kind == SEDAN { return Spec { h: v3(0.92, 0.72, 2.35), mass: 1400.0, hp: 21.0, value: 5500.0, blast: 6.6 } }
+    if kind == SUV { return Spec { h: v3(0.98, 0.9, 2.4), mass: 2100.0, hp: 25.0, value: 9500.0, blast: 7.0 } }
+    if kind == PICKUP { return Spec { h: v3(1.0, 0.92, 2.75), mass: 2200.0, hp: 25.0, value: 8000.0, blast: 7.0 } }
+    if kind == VAN { return Spec { h: v3(1.02, 1.12, 2.7), mass: 2400.0, hp: 24.0, value: 7000.0, blast: 7.2 } }
+    if kind == BUS { return Spec { h: v3(1.28, 1.6, 6.0), mass: 9000.0, hp: 26.0, value: 29500.0, blast: 10.0 } }
+    if kind == BOXTRUCK { return Spec { h: v3(1.2, 1.65, 4.0), mass: 6000.0, hp: 22.0, value: 16500.0, blast: 9.0 } }
+    if kind == CAB { return Spec { h: v3(1.25, 1.75, 2.9), mass: 7000.0, hp: 20.0, value: 24500.0, blast: 9.5 } }
+    if kind == TANKER { return Spec { h: v3(1.27, 1.75, 5.8), mass: 9500.0, hp: 12.0, value: 42000.0, blast: 19.0 } }
+    if kind == TRAILER { return Spec { h: v3(1.28, 1.95, 6.2), mass: 8000.0, hp: 30.0, value: 19000.0, blast: 8.5 } }
+    Spec { h: v3(0.34, 0.5, 0.34), mass: 130.0, hp: 5.0, value: 500.0, blast: 7.0 }
+}

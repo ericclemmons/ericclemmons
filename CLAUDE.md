@@ -6,6 +6,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 This is Eric Clemmons' personal website/blog built with Astro, deployed on Vercel. It's a server-side rendered site featuring blog posts, portfolio, speaking engagements, and tooling pages.
 
+## Games
+
+Games live in `games/<name>` and are listed by the arcade in `apps/arcade`. Read `games/README.md` before adding one. `pnpm arcade` runs it locally and `pnpm arcade:publish` puts it live. The arcade is its own Worker, separate from the website.
+
 ## Development Commands
 
 ```bash

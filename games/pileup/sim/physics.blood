@@ -1,0 +1,416 @@
+/// Rigid bodies: box corners against the ground, sphere rows against boxes, sequential impulses.
+namespace pile
+
+const NONE: u32 = 4294967295
+
+pub fn Body.axes(mut b: Body) {
+    b.ax = b.q.ax()
+    b.ay = b.q.ay()
+    b.az = b.q.az()
+}
+@inline pub fn Body.to_world(b: Body, l: V3) -> V3 {
+    v3(
+        b.ax.x * l.x + b.ay.x * l.y + b.az.x * l.z,
+        b.ax.y * l.x + b.ay.y * l.y + b.az.y * l.z,
+        b.ax.z * l.x + b.ay.z * l.y + b.az.z * l.z,
+    )
+}
+@inline pub fn Body.to_local(b: Body, d: V3) -> V3 { v3(b.ax.dot(d), b.ay.dot(d), b.az.dot(d)) }
+/// Inverse inertia applied to a world-space vector.
+@inline pub fn Body.inv_i(b: Body, t: V3) -> V3 {
+    let l = b.to_local(t)
+    b.to_world(v3(l.x * b.ii.x, l.y * b.ii.y, l.z * b.ii.z))
+}
+@inline pub fn Body.vel_at(b: Body, r: V3) -> V3 { b.v.add(b.w.cross(r)) }
+@inline pub fn Body.kick(mut b: Body, r: V3, j: V3) {
+    b.v = b.v.mad(j, b.im)
+    b.w = b.w.add(b.inv_i(r.cross(j)))
+}
+@inline fn Body.eff(b: Body, r: V3, n: V3) -> f32 {
+    let rn = r.cross(n)
+    b.im + rn.dot(b.inv_i(rn))
+}
+
+pub fn World.place(mut w: World, kind: u32, p: V3, yaw: f32, mode: u32) -> u64 {
+    let slot: u64 = 0
+    if kind != PLAYER {
+        slot = 1
+        while slot < MAXB && w.bodies[slot].mode != FREE { slot += 1 }
+        if slot >= MAXB { return MAXB }
+    }
+    let s = spec(kind)
+    let q = Quat.yaw(yaw)
+    let m: f32 = s.mass
+    let hx: f32 = s.h.x * s.h.x
+    let hy: f32 = s.h.y * s.h.y
+    let hz: f32 = s.h.z * s.h.z
+    let zero = v3(0.0, 0.0, 0.0)
+    let seed: f32 = w.rnd()
+    w.bodies[slot] = Body {
+        p, q, v: zero, w: zero, h: s.h, im: 1.0 / m
+        ii: v3(3.0 / (m * (hy + hz)), 3.0 / (m * (hx + hz)), 3.0 / (m * (hx + hy)))
+        ax: q.ax(), ay: q.ay(), az: q.az()
+        kind, mode, lane: NONE, mate: NONE, spd: 0.0, cruise: 0.0, hp: s.hp, fuse: -1.0
+        boom: 0, value: s.value, full: s.value, paint: 0xcccccc
+        dent: Quat { x: 0.0, y: 0.0, z: 0.0, w: 0.0 }, burnt: 0.0, seed, still: 0.0
+        r: std.f32.sqrt(hx + hy + hz), dv: 0.0, pop: 0.0, pop_t: 0.0, alert: -1.0, smolder: 0.0, brake: 0.0
+    }
+    slot
+}
+
+/// Take a body out of the traffic system and hand it to physics.
+pub fn World.wreck(mut w: World, i: u64, hit: f32) {
+    let m: u32 = w.bodies[i].mode
+    if m == WRECK { w.bodies[i].still = 0.0; return }
+    if m != DRIVE && m != PARKED { return }
+    w.bodies[i].mode = WRECK
+    w.bodies[i].still = 0.0
+    let k: u32 = w.bodies[i].kind
+    if k != BARREL && k != TANKER && k != TRAILER {
+        w.wrecks += 1
+        if w.bodies[i].unit() { w.unit_hit += 1 }
+        w.charge += 1.0
+        w.quiet = 0.0
+    }
+    // A little showmanship: light vehicles pop up and spin when something fast hits them.
+    let light: f32 = minf(1.0, 1700.0 * w.bodies[i].im)
+    if hit > 7.0 {
+        let up: f32 = minf(hit * 0.11, 5.5) * light
+        w.bodies[i].v.y += up * w.range(0.5, 1.0)
+        let spin: f32 = minf(hit * 0.05, 2.4) * light
+        w.bodies[i].w = w.bodies[i].w.add(v3(w.sgn() * spin, w.sgn() * spin, w.sgn() * spin))
+    }
+    let mate: u32 = w.bodies[i].mate
+    if mate != NONE { w.wreck(mate.to_u64(), 0.0) }
+}
+
+fn World.contact(mut w: World, a: u32, b: u32, n: V3, at: V3, pen: f32, mu: f32) {
+    if w.n_con.to_u64() >= MAXC { return }
+    let ba: Body = w.bodies[a.to_u64()]
+    let ra = at.sub(ba.p)
+    let rb = v3(0.0, 0.0, 0.0)
+    let k: f32 = ba.eff(ra, n)
+    let rv = ba.vel_at(ra)
+    if b != NONE {
+        let bb: Body = w.bodies[b.to_u64()]
+        rb = at.sub(bb.p)
+        k += bb.eff(rb, n)
+        rv = rv.sub(bb.vel_at(rb))
+    }
+    let vn: f32 = rv.dot(n)
+    let bias: f32 = clampf((pen - 0.02) * 9.0, 0.0, 3.0)
+    let bounce: f32 = if b == NONE { 0.22 } else { 0.12 }
+    if vn < -2.0 { bias = maxf(bias, -vn * bounce) }
+    w.contacts[w.n_con.to_u64()] = Contact { a, b, n, ra, rb, jn: 0.0, jt: v3(0.0, 0.0, 0.0), kn: 1.0 / k, bias, mu }
+    w.n_con += 1
+}
+
+fn World.ground_contacts(mut w: World, i: u64) {
+    let b: Body = w.bodies[i]
+    let low: f32 = if w.deck_h > 0.0 { w.deck_h } else { w.ramp_h }
+    if b.p.y - b.r > low + 0.05 { return }
+    for c in 0..8u64 {
+        let sx: f32 = if c & 1 == 0 { -1.0 } else { 1.0 }
+        let sy: f32 = if c & 2 == 0 { -1.0 } else { 1.0 }
+        let sz: f32 = if c & 4 == 0 { -1.0 } else { 1.0 }
+        let pt = b.p.add(b.to_world(v3(sx * b.h.x, sy * b.h.y, sz * b.h.z)))
+        let g: f32 = w.ground(pt.x, pt.y, pt.z)
+        if pt.y < g {
+            let mu: f32 = if b.kind == PLAYER { 0.34 } else { 0.5 }
+            w.contact(i.to_u32(), NONE, v3(0.0, 1.0, 0.0), pt, g - pt.y, mu)
+        }
+    }
+}
+
+@derive(Copy)
+struct Touch { hit: bool, n: V3, at: V3, pen: f32 }
+
+/// Sphere against an oriented box given in the box's own frame.
+fn ball_box(c: V3, r: f32, h: V3) -> Touch {
+    let q = v3(clampf(c.x, -h.x, h.x), clampf(c.y, -h.y, h.y), clampf(c.z, -h.z, h.z))
+    let d = c.sub(q)
+    let l2: f32 = d.dot(d)
+    if l2 > r * r { return Touch { hit: false, n: d, at: q, pen: 0.0 } }
+    if l2 > 0.000001 {
+        let l: f32 = std.f32.sqrt(l2)
+        return Touch { hit: true, n: d.scale(1.0 / l), at: q, pen: r - l }
+    }
+    // Centre is inside: leave through the nearest side face.
+    let px: f32 = h.x - absf(c.x)
+    let py: f32 = h.y - absf(c.y)
+    let pz: f32 = h.z - absf(c.z)
+    if py < px && py < pz {
+        let s: f32 = if c.y < 0.0 { -1.0 } else { 1.0 }
+        return Touch { hit: true, n: v3(0.0, s, 0.0), at: c, pen: py + r }
+    }
+    if px < pz {
+        let s: f32 = if c.x < 0.0 { -1.0 } else { 1.0 }
+        return Touch { hit: true, n: v3(s, 0.0, 0.0), at: c, pen: px + r }
+    }
+    let s: f32 = if c.z < 0.0 { -1.0 } else { 1.0 }
+    Touch { hit: true, n: v3(0.0, 0.0, s), at: c, pen: pz + r }
+}
+
+/// The `k`th of `Body.balls(b)` spheres filling the body, in its local frame.
+@inline fn Body.ball_r(b: Body) -> f32 { minf(b.h.x, b.h.y) }
+fn Body.balls(b: Body) -> u64 {
+    let r: f32 = b.ball_r()
+    let along: u64 = (b.h.z / r + 0.7).to_u64()
+    let rows: u64 = if b.h.y > r * 1.25 { 2 } else { 1 }
+    if along < 1 { rows } else { along * rows }
+}
+fn Body.ball(b: Body, k: u64) -> V3 {
+    let r: f32 = b.ball_r()
+    let rows: u64 = if b.h.y > r * 1.25 { 2 } else { 1 }
+    let along: u64 = std.num.max(b.balls() / rows, 1)
+    let row: u64 = k / along
+    let col: u64 = k % along
+    let z: f32 = 0.0
+    if along > 1 {
+        let reach: f32 = b.h.z - r
+        z = -reach + 2.0 * reach * col.to_f32() / (along - 1).to_f32()
+    }
+    let y: f32 = 0.0
+    if rows == 2 { y = if row == 0 { r - b.h.y } else { b.h.y - r } }
+    v3(0.0, y, z)
+}
+
+/// Spheres of `i` against the box of `j`. Returns whether anything touched.
+fn World.balls_vs_box(mut w: World, i: u64, j: u64) -> bool {
+    let a: Body = w.bodies[i]
+    let b: Body = w.bodies[j]
+    let r: f32 = a.ball_r()
+    let any: bool = false
+    for k in 0..a.balls() {
+        let c = a.p.add(a.to_world(a.ball(k)))
+        let t = ball_box(b.to_local(c.sub(b.p)), r, b.h)
+        if t.hit {
+            any = true
+            w.contact(i.to_u32(), j.to_u32(), b.to_world(t.n), b.p.add(b.to_world(t.at)), t.pen, 0.32)
+        }
+    }
+    any
+}
+
+fn World.solid_contacts(mut w: World, i: u64) {
+    let b: Body = w.bodies[i]
+    let r: f32 = b.ball_r()
+    for s in 0..w.n_solid.to_u64() {
+        let box: Solid = w.solids[s]
+        // The scenery's own buildings stand in for these once they are known.
+        if w.n_bld > 0 && box.kind < 3 { continue }
+        let d = b.p.sub(box.c)
+        if absf(d.x) > box.h.x + b.r || absf(d.y) > box.h.y + b.r || absf(d.z) > box.h.z + b.r { continue }
+        for k in 0..b.balls() {
+            let t = ball_box(b.p.add(b.to_world(b.ball(k))).sub(box.c), r, box.h)
+            if t.hit { w.contact(i.to_u32(), NONE, t.n, box.c.add(t.at), t.pen, 0.3) }
+        }
+    }
+}
+
+/// Buildings: solid, and they pay out when something hits them hard.
+fn World.wall_contacts(mut w: World, i: u64) {
+    let b: Body = w.bodies[i]
+    let r: f32 = b.ball_r()
+    for s in 0..w.n_bld.to_u64() {
+        let box: Bld = w.blds[s]
+        let d = b.p.sub(box.c)
+        if absf(d.x) > box.h.x + b.r || absf(d.y) > box.h.y + b.r || absf(d.z) > box.h.z + b.r { continue }
+        for k in 0..b.balls() {
+            let t = ball_box(b.p.add(b.to_world(b.ball(k))).sub(box.c), r, box.h)
+            if !t.hit { continue }
+            w.contact(i.to_u32(), NONE, t.n, box.c.add(t.at), t.pen, 0.3)
+            let hard: f32 = -b.v.dot(t.n)
+            if hard > 4.0 && w.blds[s].cool <= 0.0 && absf(t.n.y) < 0.5 {
+                w.scorch(s, box.c.add(t.at), t.n, 0.7 + hard * 0.06, minf(0.2, hard * 0.01))
+            }
+        }
+    }
+}
+
+@inline pub fn Body.lively(b: Body) -> bool { b.mode == WRECK && b.still < 0.7 }
+@inline fn Body.parked(b: Body) -> bool { b.mode == DRIVE || b.mode == PARKED }
+
+fn World.pairs(mut w: World) {
+    w.n_act = 0
+    for i in 0..MAXB {
+        if !w.bodies[i].lively() && w.bodies[i].mode != HERO { continue }
+        w.act[w.n_act.to_u64()] = i.to_u32()
+        w.n_act += 1
+    }
+    for k in 0..w.n_act.to_u64() {
+        let i: u64 = w.act[k].to_u64()
+        let mi: u32 = w.bodies[i].mode
+        // `past` walks the same sorted list, so a pair of moving bodies is only met once.
+        let past: u64 = 0
+        for j in 0..MAXB {
+            while past < w.n_act.to_u64() && w.act[past].to_u64() < j { past += 1 }
+            if w.bodies[j].mode == FREE || j == i { continue }
+            if j < i && past < w.n_act.to_u64() && w.act[past].to_u64() == j { continue }
+            let rr: f32 = w.bodies[i].r + w.bodies[j].r
+            let d = w.bodies[i].p.sub(w.bodies[j].p)
+            if d.dot(d) > rr * rr { continue }
+            if w.bodies[i].mate == j.to_u32() { continue }
+            let mark: u32 = w.n_con
+            let hit: bool = w.balls_vs_box(j, i)
+            if w.balls_vs_box(i, j) { hit = true }
+            if !hit { continue }
+            let rel: f32 = w.bodies[i].v.sub(w.bodies[j].v).len()
+            let fresh: bool = w.bodies[i].parked() || w.bodies[j].parked() || mi == HERO
+            if mi == HERO { w.crash(rel) }
+            if rel > 0.4 {
+                w.wreck(i, rel)
+                w.wreck(j, rel)
+            }
+            if fresh && rel > 3.0 {
+                // Velocities changed under the contacts: rebuild them for this pair.
+                w.n_con = mark
+                let _ = w.balls_vs_box(j, i)
+                let _ = w.balls_vs_box(i, j)
+            }
+        }
+    }
+}
+
+fn World.solve(mut w: World) {
+    let n: u64 = w.n_con.to_u64()
+    for _it in 0..7u64 {
+        for c in 0..n {
+            let k: Contact = w.contacts[c]
+            let ia: u64 = k.a.to_u64()
+            let two: bool = k.b != NONE
+            let ib: u64 = if two { k.b.to_u64() } else { ia }
+            let rv = w.bodies[ia].vel_at(k.ra)
+            if two { rv = rv.sub(w.bodies[ib].vel_at(k.rb)) }
+            let dj: f32 = (k.bias - rv.dot(k.n)) * k.kn
+            let jn: f32 = maxf(0.0, k.jn + dj)
+            let step = k.n.scale(jn - k.jn)
+            // Friction: a tangent impulse clamped inside the cone.
+            let vt = rv.mad(k.n, -rv.dot(k.n))
+            let jt = k.jt.mad(vt, -k.kn * 0.8)
+            let cap: f32 = k.mu * jn
+            let tl: f32 = jt.len()
+            if tl > cap { jt = jt.scale(cap / maxf(tl, 0.0001)) }
+            step = step.add(jt.sub(k.jt))
+            w.contacts[c].jn = jn
+            w.contacts[c].jt = jt
+            w.bodies[ia].kick(k.ra, step)
+            if two { w.bodies[ib].kick(k.rb, step.scale(-1.0)) }
+        }
+        w.joints()
+    }
+}
+
+/// Truck couplings: pull the fifth wheel and the kingpin together.
+fn World.joints(mut w: World) {
+    for i in 1..MAXB {
+        if w.bodies[i].kind != CAB || w.bodies[i].mode != WRECK || w.bodies[i].mate == NONE { continue }
+        let j: u64 = w.bodies[i].mate.to_u64()
+        let ra = w.bodies[i].to_world(v3(0.0, -0.7, 1.7))
+        let rb = w.bodies[j].to_world(v3(0.0, -0.7, 1.7 - TRUCK_GAP))
+        let gap = w.bodies[i].p.add(ra).sub(w.bodies[j].p.add(rb))
+        let rv = w.bodies[i].vel_at(ra).sub(w.bodies[j].vel_at(rb))
+        let want = rv.add(gap.scale(6.0))
+        let l: f32 = want.len()
+        if l < 0.001 { continue }
+        let n = want.scale(1.0 / l)
+        let k: f32 = w.bodies[i].eff(ra, n) + w.bodies[j].eff(rb, n)
+        let imp = n.scale(-l / k)
+        w.bodies[i].kick(ra, imp)
+        w.bodies[j].kick(rb, imp.scale(-1.0))
+        if gap.len() > 1.6 || l > 46.0 { w.uncouple(i) }
+    }
+}
+pub fn World.uncouple(mut w: World, i: u64) {
+    let m: u32 = w.bodies[i].mate
+    if m == NONE { return }
+    w.bodies[m.to_u64()].mate = NONE
+    w.bodies[i].mate = NONE
+}
+
+/// Turn this step's impulses into dents, dollars, sparks and fires.
+fn World.toll(mut w: World) {
+    for i in 0..MAXB { w.bodies[i].dv = 0.0 }
+    for c in 0..w.n_con.to_u64() {
+        let k: Contact = w.contacts[c]
+        if k.jn <= 0.0 { continue }
+        let ia: u64 = k.a.to_u64()
+        let da: f32 = k.jn * w.bodies[ia].im
+        let soft: f32 = if k.b == NONE { 0.45 } else { 1.0 }
+        w.bodies[ia].dv += da * soft
+        let at = w.bodies[ia].p.add(k.ra)
+        if da > 0.7 { w.bodies[ia].crumple(k.ra, da * soft) }
+        let hard: f32 = da
+        if k.b != NONE {
+            let ib: u64 = k.b.to_u64()
+            let db: f32 = k.jn * w.bodies[ib].im
+            w.bodies[ib].dv += db
+            hard = maxf(da, db)
+            if db > 0.7 { w.bodies[ib].crumple(k.rb, db) }
+        }
+        if hard > 1.6 && w.rnd() < 0.6 {
+            w.sparks(at, w.bodies[ia].v.scale(0.5), minf(hard, 9.0).to_u64())
+            if hard > 4.0 { w.puff(at, 1) }
+        } else if k.b == NONE && w.bodies[ia].v.len() > 7.0 && w.rnd() < 0.05 {
+            w.sparks(at, w.bodies[ia].v.scale(0.7), 1)
+        }
+    }
+    for i in 0..MAXB {
+        let dv: f32 = w.bodies[i].dv
+        if dv < 1.6 || w.bodies[i].mode != WRECK { continue }
+        // Heavy vehicles barely change speed, so weigh the hit by mass too.
+        let heft: f32 = clampf(std.f32.sqrt(1.0 / (1500.0 * w.bodies[i].im)), 1.0, 2.6)
+        w.pay(i, w.bodies[i].full * minf(dv * heft / 60.0, 0.4))
+        w.bodies[i].hp -= dv * heft * 0.42
+        if dv > 3.0 { w.emit(EV_IMPACT, w.bodies[i].p, dv, 1.0 / w.bodies[i].im) }
+        if dv > 6.0 { w.scraps(i, minf(dv * 0.25, 4.0).to_u64()) }
+        if w.bodies[i].hp <= 0.0 { w.ignite(i) }
+    }
+}
+fn Body.crumple(mut b: Body, r: V3, dv: f32) {
+    let l = b.to_local(r)
+    let x: f32 = l.x / b.h.x
+    let z: f32 = l.z / b.h.z
+    let amt: f32 = dv * 0.035 * minf(1.0, 2.6 / b.h.z)
+    if absf(z) > absf(x) * 0.85 {
+        if z < 0.0 { b.dent.x = minf(1.0, b.dent.x + amt) } else { b.dent.y = minf(1.0, b.dent.y + amt) }
+    } else {
+        if x < 0.0 { b.dent.z = minf(1.0, b.dent.z + amt) } else { b.dent.w = minf(1.0, b.dent.w + amt) }
+    }
+}
+
+pub fn World.substep(mut w: World, dt: f32) {
+    w.n_con = 0
+    for i in 0..MAXB {
+        if !w.bodies[i].lively() { continue }
+        let b: Body = w.bodies[i]
+        w.bodies[i].v.y -= clampf(13.0 + w.bend(b.p, b.v), 2.0, 40.0) * dt
+        if b.p.y < b.r + 0.3 {
+            let g = w.pull(b.p.x, b.p.z)
+            w.bodies[i].v.x += g.x * dt
+            w.bodies[i].v.z += g.z * dt
+        }
+        w.ground_contacts(i)
+        w.solid_contacts(i)
+        w.wall_contacts(i)
+    }
+    w.pairs()
+    w.solve()
+    w.toll()
+    for i in 0..MAXB {
+        if !w.bodies[i].lively() { continue }
+        let b: Body = w.bodies[i]
+        let drag: f32 = 1.0 - 0.05 * dt
+        let spin: f32 = b.w.len()
+        let hold: f32 = (1.0 - 0.5 * dt) * (if spin > 11.0 { 11.0 / spin } else { 1.0 })
+        b.v = b.v.scale(drag)
+        b.w = b.w.scale(hold)
+        b.p = b.p.mad(b.v, dt)
+        b.q = b.q.spin(b.w, dt)
+        b.axes()
+        // Nothing falls out of the world.
+        if b.p.y < 0.1 { b.p.y = 0.1; b.v.y = maxf(b.v.y, 0.0) }
+        if b.v.dot(b.v) + b.w.dot(b.w) < 0.12 { b.still += dt } else { b.still = 0.0 }
+        w.bodies[i] = b
+    }
+}
