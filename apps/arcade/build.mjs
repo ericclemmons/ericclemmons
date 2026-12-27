@@ -1,8 +1,8 @@
 // Builds every game in /games, copies each to dist/<folder>/, and writes the page that lists them.
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
+import { games } from './games.mjs'
 
-const games = new URL('../../games/', import.meta.url)
 const dist = new URL('dist/', import.meta.url)
 const origin = process.env.ARCADE_ORIGIN ?? 'https://arcade.ericclemmons.com'
 
@@ -19,11 +19,8 @@ fs.mkdirSync(new URL('art/', dist), { recursive: true })
 fs.cpSync(new URL('public/', import.meta.url), dist, { recursive: true })
 
 const list = []
-for (const { name: slug } of fs.readdirSync(games, { withFileTypes: true }).filter((d) => d.isDirectory())) {
-  const dir = new URL(`${slug}/`, games)
-  const file = new URL('game.json', dir)
-  if (!fs.existsSync(file)) continue
-  const game = { slug, ...JSON.parse(fs.readFileSync(file, 'utf8')) }
+for (const game of games) {
+  const { slug, dir } = game
   if (!game.title || !game.line) throw new Error(`games/${slug}/game.json needs a title and a line`)
 
   const art = (key) => {
@@ -36,7 +33,7 @@ for (const { name: slug } of fs.readdirSync(games, { withFileTypes: true }).filt
   game.clip = art('clip')
   game.href = game.url ?? `/${slug}/`
 
-  if (!game.url) {
+  if (!game.url && !game.server) {
     console.log(`Building ${slug}`)
     execFileSync('pnpm', ['run', 'build'], { cwd: dir, stdio: 'inherit' })
     const page = new URL('dist/index.html', dir)
@@ -86,5 +83,10 @@ fs.writeFileSync(new URL('index.html', dist), html)
 fs.writeFileSync(
   new URL('404.html', dist),
   '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Not here</title><style>body{font:18px system-ui;padding:15vh 24px;background:#1b1c1e;color:#fff}a{color:#ffd23d}</style><p>There is no game at this address. <a href="/">See all the games</a></p>',
+)
+// The arcade answers /quarter-turn; the game's own Worker answers /quarter-turn/ and below.
+fs.writeFileSync(
+  new URL('_redirects', dist),
+  games.filter((g) => g.server).map((g) => `/${g.slug} /${g.slug}/ 301\n`).join(''),
 )
 console.log(`${list.length} games in the arcade: ${list.map((g) => g.title).join(', ')}`)

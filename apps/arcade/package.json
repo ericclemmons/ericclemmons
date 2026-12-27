@@ -5,8 +5,8 @@
   "type": "module",
   "scripts": {
     "build": "node build.mjs",
-    "preview": "node serve.mjs",
-    "publish:live": "cf deploy ./dist"
+    "serve": "node serve.mjs",
+    "publish:live": "node publish.mjs"
   },
   "devDependencies": {
     "cf": "^1.4.0"

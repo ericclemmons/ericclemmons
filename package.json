@@ -4,12 +4,12 @@
   "private": true,
   "packageManager": "pnpm@10.17.1",
   "scripts": {
-    "dev": "turbo dev",
-    "build": "turbo build",
+    "dev": "turbo dev --filter=!./games/*",
+    "build": "turbo build --filter=!./games/*",
     "lint": "turbo lint",
     "preview": "turbo preview",
     "new-game": "node apps/arcade/new-game.mjs",
-    "arcade": "pnpm --filter @ericclemmons/arcade build && pnpm --filter @ericclemmons/arcade preview",
+    "arcade": "pnpm --filter @ericclemmons/arcade build && pnpm --filter @ericclemmons/arcade serve",
     "arcade:build": "pnpm --filter @ericclemmons/arcade build",
     "arcade:publish": "pnpm --filter @ericclemmons/arcade build && pnpm --filter @ericclemmons/arcade publish:live",
     "prepare": "husky"

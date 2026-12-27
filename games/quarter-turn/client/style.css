@@ -1,0 +1,151 @@
+@font-face { font-family: Rubik; src: url(/rubik.woff2) format('woff2'); font-weight: 300 900; font-display: swap; }
+:root {
+  --table: #ffc629; --well: #eba900; --ink: #161a5e; --birch: #fffdf7;
+  --blue: #2333c9; --red: #f0442b; --pink: #ff9ec2;
+  --pad: max(16px, env(safe-area-inset-left), env(safe-area-inset-right));
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+[hidden] { display: none !important; }
+/* Pinned to the glass: nothing scrolls, bounces, selects or zooms under a finger. */
+html, body { position: fixed; inset: 0; overflow: hidden; overscroll-behavior: none; }
+body {
+  background: var(--table); color: var(--ink); font: 500 17px/1.4 Rubik, system-ui, sans-serif;
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%; touch-action: manipulation;
+}
+main {
+  height: 100%; display: flex; flex-direction: column;
+  padding: max(14px, env(safe-area-inset-top)) var(--pad) max(16px, env(safe-area-inset-bottom));
+}
+ul { list-style: none; }
+button, input { font: inherit; color: inherit; }
+button {
+  min-height: 46px; padding: 0 16px; border: 0; border-radius: 10px; background: none; cursor: pointer;
+  text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px;
+}
+button.go {
+  min-height: 60px; padding: 0 26px; font-size: 21px; font-weight: 700; text-decoration: none;
+  background: var(--ink); color: var(--birch); border-radius: 14px;
+}
+button.go:active { transform: scale(.98); }
+button.go.quiet { background: none; color: var(--ink); box-shadow: inset 0 0 0 3px var(--ink); }
+:focus-visible { outline: 3px solid var(--blue); outline-offset: 3px; }
+input { user-select: text; -webkit-user-select: text; }
+
+/* one table, four states */
+#intro, #top, #homebar, #playbar, #result, #lobby { display: none; }
+[data-screen=home] :is(#intro, #homebar) { display: block; }
+[data-screen=play] #top, [data-screen=won] #top { display: grid; }
+[data-screen=play] #playbar { display: flex; }
+[data-screen=won] #result { display: block; }
+[data-screen=lobby] #lobby { display: flex; }
+[data-screen=lobby] #stage { display: none; }
+
+#stage { position: relative; flex: 1; min-height: 0; margin: 0 calc(var(--pad) * -1); }
+#canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+#count {
+  position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none;
+  font-size: min(58vw, 38vh); font-weight: 900; line-height: 1; color: var(--ink);
+}
+.waiting #canvas { opacity: .25; }
+
+/* home */
+h1 { font-size: clamp(64px, 21.5vw, 132px); font-weight: 900; line-height: .84; letter-spacing: -.045em; margin-left: -.04em; }
+#intro p { margin-top: 16px; max-width: 34ch; font-size: 18px; }
+#homebar .go { width: 100%; }
+#codeform { display: flex; align-items: center; justify-content: center; gap: 10px; margin-top: 10px; }
+#code {
+  width: 92px; height: 46px; padding: 0 10px; border: 0; border-radius: 10px; background: var(--well);
+  text-transform: uppercase; text-align: center; font-weight: 700; letter-spacing: .08em;
+}
+#code::placeholder { color: var(--ink); opacity: .45; }
+
+/* lobby */
+#lobby { flex: 1; min-height: 0; flex-direction: column; justify-content: center; gap: clamp(14px, 3vh, 30px); width: 100%; max-width: 460px; margin: 0 auto; }
+#lobby[data-solo=false] #join { display: none; }
+#qr { background: var(--birch); border-radius: 20px; width: min(100%, 43vh); aspect-ratio: 1; margin: 0 auto; }
+#qr svg { display: block; width: 100%; height: 100%; }
+#qr path { fill: var(--ink); }
+#how { text-align: center; margin-top: 12px; }
+h2 { font-size: 30px; font-weight: 800; line-height: 1.1; letter-spacing: -.02em; }
+#how p { margin-top: 4px; }
+#roomcode { letter-spacing: .06em; }
+#setup { display: flex; flex-direction: column; }
+#rules { margin-bottom: 18px; }
+#rules p { margin-top: 6px; }
+#lobby[data-solo=true] #rules { display: none; }
+#people li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; font-size: 20px; border-bottom: 2px solid var(--well); }
+#people input { flex: 1; min-width: 0; height: 48px; border: 0; background: none; font-size: 20px; font-weight: 700; border-radius: 6px; }
+#people span { font-size: 15px; }
+#levels { display: grid; grid-template-columns: repeat(4, 1fr); margin-top: 16px; background: var(--well); border-radius: 14px; padding: 4px; }
+#levels button { padding: 0; font-size: 16px; text-decoration: none; }
+#levels [aria-pressed=true] { background: var(--birch); font-weight: 700; }
+#levelnote { margin: 8px 0 14px; text-align: center; font-size: 15px; }
+
+/* race */
+#top { gap: 10px; }
+#chips { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 12px; }
+#chips li { display: flex; align-items: center; gap: 9px; min-width: 0; }
+#chips li:nth-child(2):last-child { flex-direction: row-reverse; text-align: right; }
+#chips li:nth-child(2):last-child .wins { justify-content: flex-end; }
+#chips div { min-width: 0; }
+#chips b { display: block; line-height: 1.15; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#chips small { font-size: 13px; }
+.away { opacity: .6; }
+.map { flex: none; height: 42px; display: flex; }
+.map svg { height: 100%; }
+.map rect { fill: var(--well); }
+.map .on { fill: var(--ink); }
+.wins { display: flex; gap: 4px; margin-top: 4px; }
+.wins i { width: 13px; height: 13px; border-radius: 3px; background: var(--well); }
+.wins .on { background: var(--red); }
+#cardbox { position: relative; background: var(--birch); border-radius: 18px; padding: 12px 58px; height: clamp(120px, 25vh, 230px); }
+#card { display: block; width: 100%; height: 100%; transition: opacity .15s; }
+.waiting #card { opacity: 0; }
+#time { position: absolute; right: 14px; bottom: 10px; font-weight: 700; font-variant-numeric: tabular-nums; }
+#playbar { align-items: center; justify-content: space-between; gap: 12px; font-size: 15px; line-height: 1.3; }
+#playbar button { flex: none; max-width: 46%; padding: 0; text-align: right; line-height: 1.25; }
+#result h2 { font-size: clamp(34px, 10vw, 46px); font-weight: 900; letter-spacing: -.035em; }
+#result p { margin: 6px 0 14px; }
+#result div { display: flex; gap: 8px; }
+#result .go { flex: 1; }
+
+#net { position: fixed; left: 50%; top: max(12px, env(safe-area-inset-top)); transform: translateX(-50%); background: var(--ink); color: var(--birch); padding: 10px 18px; border-radius: 12px; white-space: nowrap; }
+#nogl { position: fixed; inset: 0; display: grid; place-items: center; padding: 32px; text-align: center; background: var(--table); font-size: 20px; }
+
+/* sideways phones and laptops: words on the left, blocks on the right */
+@media (min-aspect-ratio: 1/1) {
+  main { display: grid; grid-template-columns: minmax(240px, 2fr) 3fr; grid-template-rows: 1fr auto; column-gap: 28px; max-width: 1240px; margin: 0 auto; }
+  #stage { grid-column: 2; grid-row: 1 / 3; margin: 0; }
+  #intro { grid-column: 1; align-self: center; }
+  h1 { font-size: clamp(52px, 9.5vw, 124px); }
+  #top { grid-column: 1; align-content: center; }
+  #homebar, #playbar, #result { grid-column: 1; }
+  #cardbox { height: min(46vh, 380px); }
+  #lobby { grid-column: 1 / 3; grid-row: 1 / 3; max-width: 940px; flex-direction: row; align-items: center; gap: 48px; }
+  #lobby > * { flex: 1; min-width: 0; }
+  #lobby[data-solo=false] { max-width: 460px; }
+  #qr { width: min(100%, 56vh); }
+}
+@media (max-height: 700px) and (max-aspect-ratio: 1/1) {
+  h1 { font-size: 17vw; }
+  #lobby { gap: 6px; }
+  #qr { width: 31vh; border-radius: 14px; }
+  h2 { font-size: 24px; }
+  #how { margin-top: 6px; }
+  #how p, #levelnote { font-size: 14px; }
+  #share { min-height: 36px; }
+  #levels { margin-top: 8px; }
+  #levelnote { margin: 4px 0 8px; }
+  #lobby .go { min-height: 50px; font-size: 18px; }
+}
+@media (max-height: 480px) {
+  h2 { font-size: 22px; }
+  #how { margin-top: 6px; }
+  #how p, #playbar, #result p { font-size: 14px; }
+  button.go { min-height: 48px; font-size: 18px; }
+  #result h2 { font-size: 26px; }
+  #levels { margin-top: 8px; }
+  #levelnote { margin: 4px 0 8px; }
+  #people li, #people input { min-height: 40px; height: 40px; }
+}

@@ -8,9 +8,10 @@ Every folder here with a `game.json` shows up in the arcade (`apps/arcade`).
 
 Publishing uses the Cloudflare CLI, `cf`, with its settings in `apps/arcade/cloudflare.config.ts`. Run `pnpm --filter @ericclemmons/arcade exec cf auth login` first if you are signed out.
 
-There are two kinds of game:
+There are three kinds of game:
 
 - **Hosted here.** The folder has a `package.json` whose `build` script leaves a static site in `dist/`, with an `index.html` at the top. Use any tools you like. Load files with relative paths (`assets/x.png`, not `/assets/x.png`), because the game is served from `/<folder>/`.
+- **Hosted here, with a server.** Add a `cloudflare.config.ts`. The game is then its own Worker, on the route `arcade.ericclemmons.com/<folder>/*`, and gets published with the rest. Copy `quarter-turn`, which keeps each room in a Durable Object.
 - **Hosted somewhere else.** Give `game.json` a `url` and skip the rest.
 
 ## game.json

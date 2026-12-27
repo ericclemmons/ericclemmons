@@ -1,0 +1,27 @@
+{
+  "name": "@games/quarter-turn",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "cf dev --host 0.0.0.0 --port 8787",
+    "build": "cf build",
+    "typecheck": "tsc",
+    "test": "node test/shared.mjs && node test/e2e.mjs"
+  },
+  "dependencies": {
+    "qrcode-generator": "^2.0.4",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "^2.2.3",
+    "@fontsource-variable/rubik": "^6.0.0",
+    "cf": "^1.4.0",
+    "jsqr": "^1.4.0",
+    "playwright": "^1.66.1",
+    "pngjs": "^7.0.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  },
+  "version": "1.0.0"
+}
