@@ -23,12 +23,14 @@ const input = {
       if (!this.tilt) { this.tilt = true; this.ontilt && this.ontilt(); }
     });
   },
-  // Must run inside a tap. iOS asks here; a hosted page may first need its own grant.
+  // Must run inside a tap. iOS asks here; a hosted page may first need its own grant. After a Cancel, iOS answers
+  // "denied" without asking until the browser is quit, so `blocked` means the player needs the steps in #tiltHelp.
   async askTilt() {
     const D = window.DeviceOrientationEvent; let ok = !!D;
     if (D && D.requestPermission) { try { ok = (await D.requestPermission()) === 'granted'; } catch { ok = false; } }
-    if (!this.tilt && this.perms) { try { if (!this.perms.state || (await this.perms.state('motion')) !== 'granted') await this.perms.request(['motion']); } catch { /* declined */ } }
-    return ok;
+    if (!this.tilt && this.perms) { try { if (!this.perms.state || (await this.perms.state('motion')) !== 'granted') await this.perms.request(['motion']); } catch { ok = false; } }
+    for (let i = 0; ok && !this.tilt && i < 12; i++) await new Promise(r => setTimeout(r, 100));
+    this.blocked = !this.tilt; return this.tilt;
   },
   grab(e) { this.pts.set(e.pointerId, { x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, pan: e.shiftKey || e.button === 2, look: this.look }); },
   // Touches held through the crash stop steering and wait to be lifted.
