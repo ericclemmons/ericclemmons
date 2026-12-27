@@ -5,10 +5,10 @@
   "type": "module",
   "scripts": {
     "build": "node build.mjs",
-    "preview": "wrangler dev --ip 0.0.0.0",
-    "publish:live": "wrangler deploy"
+    "preview": "node serve.mjs",
+    "publish:live": "cf deploy ./dist"
   },
   "devDependencies": {
-    "wrangler": "^4.92.0"
+    "cf": "^1.4.0"
   }
 }

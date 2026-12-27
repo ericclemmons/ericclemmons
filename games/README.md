@@ -6,6 +6,8 @@ Every folder here with a `game.json` shows up in the arcade (`apps/arcade`).
     pnpm arcade                   # build everything and play it at http://localhost:8787
     pnpm arcade:publish           # build everything and put it live
 
+Publishing uses the Cloudflare CLI, `cf`, with its settings in `apps/arcade/cloudflare.config.ts`. Run `pnpm --filter @ericclemmons/arcade exec cf auth login` first if you are signed out.
+
 There are two kinds of game:
 
 - **Hosted here.** The folder has a `package.json` whose `build` script leaves a static site in `dist/`, with an `index.html` at the top. Use any tools you like. Load files with relative paths (`assets/x.png`, not `/assets/x.png`), because the game is served from `/<folder>/`.
