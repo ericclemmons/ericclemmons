@@ -1,0 +1,266 @@
+/// Fire, explosions, particles and debris.
+namespace pile
+
+// Particle kinds: 0 fire, 1 smoke, 2 spark, 3 flash, 4 dust, 5 fireball, 7 flame tongue, 8 ground fire.
+pub fn World.part(mut w: World, kind: u32, p: V3, v: V3, size: f32, grow: f32, life: f32) {
+    let seed: f32 = w.rnd()
+    w.parts[w.next_p.to_u64()] = Part { p, size, v, grow, kind, life, span: life, seed }
+    w.next_p = (w.next_p + 1) % 2400
+}
+pub fn World.sparks(mut w: World, p: V3, v: V3, n: u64) {
+    for _i in 0..n {
+        let u = v.add(v3(w.sgn() * 7.0, w.range(1.0, 9.0), w.sgn() * 7.0))
+        let life: f32 = w.range(0.25, 0.9)
+        w.part(2, p, u, 0.09, 0.0, life)
+    }
+}
+pub fn World.puff(mut w: World, p: V3, n: u64) {
+    for _i in 0..n {
+        let u = v3(w.sgn() * 2.5, w.range(0.5, 2.0), w.sgn() * 2.5)
+        let life: f32 = w.range(0.5, 1.2)
+        w.part(4, p, u, 0.7, 2.2, life)
+    }
+}
+pub fn World.chunk(mut w: World, kind: u32, p: V3, v: V3, s: V3, paint: u32, burnt: f32) {
+    let spin = v3(w.sgn() * 14.0, w.sgn() * 14.0, w.sgn() * 14.0)
+    let q = Quat { x: w.sgn(), y: w.sgn(), z: w.sgn(), w: w.sgn() }.unit()
+    let life: f32 = w.range(9.0, 16.0)
+    w.chunks[w.next_d.to_u64()] = Chunk { p, v, q, w: spin, s, kind, life, paint, burnt }
+    w.next_d = (w.next_d + 1) % 260
+}
+pub fn World.scraps(mut w: World, i: u64, n: u64) {
+    let b: Body = w.bodies[i]
+    for _i in 0..n {
+        let at = b.p.add(b.to_world(v3(w.sgn() * b.h.x, w.sgn() * b.h.y, w.sgn() * b.h.z)))
+        let u = b.v.scale(0.7).add(v3(w.sgn() * 6.0, w.range(2.0, 8.0), w.sgn() * 6.0))
+        let s = v3(w.range(0.1, 0.45), w.range(0.03, 0.08), w.range(0.12, 0.6))
+        w.chunk(0, at, u, s, b.paint, b.burnt)
+    }
+}
+
+pub fn World.ignite(mut w: World, i: u64) {
+    let b: Body = w.bodies[i]
+    if b.kind == PLAYER || b.boom != 0 || b.fuse >= 0.0 || b.mode != WRECK { return }
+    let fuse: f32 = w.range(0.7, 3.4)
+    if b.kind == TANKER { fuse = w.range(0.35, 1.0) }
+    if b.kind == BARREL { fuse = w.range(0.03, 0.35) }
+    w.bodies[i].fuse = fuse
+    w.emit(EV_IGNITE, b.p, 0.0, 0.0)
+}
+
+pub fn World.explode(mut w: World, i: u64) {
+    let b: Body = w.bodies[i]
+    if b.boom != 0 && b.kind != PLAYER { return }
+    let s = spec(b.kind)
+    let hero: bool = b.kind == PLAYER
+    w.bodies[i].boom = 1
+    w.bodies[i].fuse = -1.0
+    // The player's car keeps its paint, so it can always be found in the wreckage.
+    w.bodies[i].burnt = if hero { 0.2 } else { 1.0 }
+    w.bodies[i].still = 0.0
+    w.bodies[i].smolder = if hero { 0.0 } else { w.range(4.0, 8.0) }
+    w.quiet = 0.0
+    if b.mate != NONE {
+        let m: u64 = b.mate.to_u64()
+        w.uncouple(i)
+        w.bodies[m].hp -= 25.0
+        if w.bodies[m].hp <= 0.0 { w.ignite(m) }
+    }
+    w.booms += 1
+    if b.p.y < 7.0 { w.wreck_town(b.p, s.blast) }
+    w.chain = if w.chain_t > 0.0 { w.chain + 1 } else { 1 }
+    w.chain_t = 2.2
+    if w.chain > w.best_chain { w.best_chain = w.chain }
+    // Full write-off, plus a chain bonus that grows with every link.
+    w.pay(i, 1000000.0)
+    if b.kind != BARREL && !hero {
+        let bonus: f32 = 400.0 * (minf(w.chain.to_f32(), 21.0) - 1.0)
+        w.damage += bonus
+        w.bodies[i].pop += bonus
+    }
+    let big: f32 = s.blast / 9.0
+    let pop: f32 = if hero { 8.5 } else { w.range(5.0, 9.5) * minf(1.0, 3.2 * std.f32.sqrt(1400.0 * b.im) / 2.4 + 0.2) }
+    w.bodies[i].v.y += pop
+    w.bodies[i].w = w.bodies[i].w.add(v3(w.sgn() * 4.0, w.sgn() * 2.0, w.sgn() * 4.0).scale(minf(1.0, 2400.0 * b.im)))
+
+    for j in 0..MAXB {
+        if j == i || w.bodies[j].mode == FREE || w.bodies[j].mode == HERO { continue }
+        let d = w.bodies[j].p.sub(b.p)
+        let l: f32 = maxf(d.len(), 0.5)
+        // Long vehicles are hit where they are closest, not at their middle.
+        let reach: f32 = s.blast + w.bodies[j].h.z * 0.6
+        if l > reach { continue }
+        let f: f32 = 1.0 - l / reach
+        w.wreck(j, 0.0)
+        let heft: f32 = std.f32.sqrt(minf(1.0, 1500.0 * w.bodies[j].im))
+        let push: f32 = (7.0 + 10.0 * big) * f * heft
+        if hero { push *= 1.25 }
+        // Other blasts shove the player's wreck along but never launch it out of the pileup.
+        if j == 0 { push *= 0.45 }
+        let dir = v3(d.x / l, 0.0, d.z / l)
+        w.bodies[j].v = w.bodies[j].v.add(v3(dir.x * push, push * 0.62 + 1.5 * heft, dir.z * push))
+        if j == 0 { w.bodies[0].v.y = minf(w.bodies[0].v.y, 7.5) }
+        let turn = v3(dir.z, w.sgn() * 0.5, -dir.x).scale((2.0 + 4.0 * f) * heft)
+        w.bodies[j].w = w.bodies[j].w.add(turn)
+        w.bodies[j].hp -= 15.0 * f * f * (if hero { 1.4 } else { 1.0 }) * (0.6 + 0.4 * big)
+        w.bodies[j].burnt = minf(if j == 0 { 0.2 } else { 1.0 }, w.bodies[j].burnt + f * 0.5)
+        w.pay(j, w.bodies[j].full * f * 0.25)
+        if w.bodies[j].hp <= 0.0 { w.ignite(j) }
+    }
+
+    w.lights[w.next_l.to_u64()] = Light { p: b.p.add(v3(0.0, 2.0, 0.0)), power: 34.0 * minf(big, 1.8) }
+    w.next_l = (w.next_l + 1) % 8
+    // One big filmed fireball, a ring of smaller ones, licks of flame, then smoke that outlives them.
+    let sc: f32 = 0.75 + 0.35 * big
+    w.part(3, b.p, v3(0.0, 0.0, 0.0), 3.5 * big + 1.5, 16.0, 0.12)
+    // Tongues of flame lash out from the middle, most of them upward.
+    let lash: u64 = (minf(8.0 * big + 5.0, 22.0)).to_u64()
+    for _k in 0..lash {
+        let a: f32 = w.range(0.0, TAU)
+        let tilt: f32 = w.range(0.35, 2.2)
+        let u = v3(cosf(a), tilt, sinf(a)).scale(w.range(1.5, 4.0))
+        let size: f32 = w.range(4.2, 9.5) * sc
+        let life: f32 = w.range(0.3, 0.8) * sc
+        w.part(7, b.p.add(v3(u.x * 0.15, 0.1, u.z * 0.15)), u, size, 1.0, life)
+    }
+    // Burning fuel left on the road.
+    if b.kind != BARREL {
+        for _k in 0..(3.0 + 3.0 * big).to_u64() {
+            let a: f32 = w.range(0.0, TAU)
+            let d: f32 = w.range(0.6, 3.6) * sc
+            let x: f32 = b.p.x + cosf(a) * d
+            let z: f32 = b.p.z + sinf(a) * d
+            let life: f32 = w.range(1.6, 4.2)
+            let size: f32 = w.range(0.9, 1.9)
+            let y: f32 = w.ground(x, b.p.y, z)
+            w.part(8, v3(x, y, z), v3(0.0, 1.0, 0.0), size, 0.0, life)
+        }
+    }
+    let span: f32 = w.range(0.95, 1.2) * sc
+    w.part(5, b.p.add(v3(0.0, 1.2 * sc, 0.0)), v3(0.0, 3.4 * sc, 0.0), 2.6 * sc, 2.1 * sc, span)
+    let m: u64 = (minf(3.0 * big + 1.0, 7.0)).to_u64()
+    for _k in 0..m {
+        let a: f32 = w.range(0.0, TAU)
+        let out: f32 = w.range(5.0, 12.0) * sc
+        let u = v3(cosf(a) * out, w.range(1.0, 9.0) * sc, sinf(a) * out)
+        let life: f32 = w.range(0.55, 0.95) * sc
+        let size: f32 = w.range(1.1, 1.9) * sc
+        w.part(5, b.p.add(u.scale(0.12)), u, size, 1.5, life)
+    }
+    let n: u64 = (minf(12.0 * big, 34.0)).to_u64()
+    for k in 0..n {
+        let a: f32 = w.range(0.0, TAU)
+        let up: f32 = w.range(0.0, 1.0)
+        let out: f32 = w.range(3.0, 13.0) * sc
+        let u = v3(cosf(a) * out, up * 12.0 * sc, sinf(a) * out)
+        let at = b.p.add(u.scale(0.07))
+        let size: f32 = w.range(0.9, 2.1) * sc
+        if k % 3 == 0 {
+            let life: f32 = w.range(0.45, 1.0) * sc
+            w.part(0, at, u, size * 0.8, 2.0, life)
+        }
+        // Smoke leaves upward fast, so it stacks above the road instead of over it.
+        if k % 5 == 1 {
+            let sl: f32 = w.range(1.2, 2.3) * sc
+            w.part(1, at.add(v3(0.0, 2.0, 0.0)), u.scale(0.3).add(v3(0.0, 13.0, 0.0)), size, 1.2, sl)
+        }
+    }
+    w.sparks(b.p, v3(0.0, 7.0, 0.0), (minf(58.0 * big, 110.0)).to_u64())
+    if b.kind != BARREL {
+        w.scraps(i, 7)
+        for _k in 0..4u64 {
+            let u = b.v.scale(0.5).add(v3(w.sgn() * 12.0, w.range(6.0, 16.0), w.sgn() * 12.0))
+            w.chunk(1, b.p, u, v3(1.0, 1.0, 1.0), 0x18181a, 1.0)
+        }
+    }
+    w.emit(EV_BOOM, b.p, big, w.chain.to_f32())
+    if b.kind == TANKER {
+        if w.ts > 0.6 { w.slow(0.2, 1.0) }
+    } else if b.kind != BARREL && w.ts > 0.7 {
+        w.slow(0.35, 0.4)
+    }
+}
+
+pub fn World.burn(mut w: World, dt: f32) {
+    w.chain_t -= dt
+    w.flame += dt * 26.0
+    let ticks: u64 = minf(w.flame, 4.0).to_u64()
+    w.flame -= ticks.to_f32()
+    for i in 0..MAXB {
+        if w.bodies[i].mode != WRECK { continue }
+        if w.bodies[i].pop > 0.0 {
+            w.bodies[i].pop_t -= dt
+            if w.bodies[i].pop_t <= 0.0 {
+                if w.bodies[i].pop > 1500.0 { w.emit(EV_MONEY, w.bodies[i].p, w.bodies[i].pop, 0.0) }
+                w.bodies[i].pop = 0.0
+            }
+        }
+        let lit: bool = w.bodies[i].fuse >= 0.0
+        if lit || w.bodies[i].smolder > 0.0 {
+            let b: Body = w.bodies[i]
+            for _k in 0..ticks {
+                let l = v3(w.sgn() * b.h.x * 0.7, b.h.y * 0.5, w.sgn() * b.h.z * 0.75)
+                let at = b.p.add(b.to_world(l))
+                let u = b.v.scale(0.35).add(v3(w.sgn() * 0.8, w.range(2.0, 4.5), w.sgn() * 0.8))
+                let hot: f32 = if lit { 1.0 } else { minf(1.0, b.smolder * 0.2) }
+                let life: f32 = w.range(0.35, 0.8)
+                w.part(0, at, u, w.range(0.5, 1.1) * (0.4 + 0.6 * hot), 0.7, life)
+                if w.rnd() < 0.2 {
+                    let sl: f32 = w.range(1.2, 2.4)
+                    w.part(1, at.add(v3(0.0, 1.0, 0.0)), u.add(v3(0.6, 4.0, 0.0)), 0.7, 1.1, sl)
+                }
+            }
+            w.bodies[i].smolder -= dt
+        }
+        if lit {
+            w.quiet = 0.0
+            w.bodies[i].fuse -= dt
+            w.bodies[i].burnt = minf(0.7, w.bodies[i].burnt + dt * 0.3)
+            if w.bodies[i].fuse < 0.0 { w.explode(i) }
+        }
+    }
+}
+
+/// `dt` is world time; `air` is for fire and smoke, which keep burning off while the cars hang in slow motion.
+pub fn World.drift(mut w: World, dt: f32, air: f32) {
+    for i in 0..MAXP {
+        if w.parts[i].life <= 0.0 { continue }
+        let p: Part = w.parts[i]
+        let t: f32 = if p.kind == 2 { dt } else { air }
+        p.life -= t
+        if p.kind == 8 { w.parts[i] = p; continue }
+        if p.kind == 2 {
+            p.v.y -= 16.0 * dt
+            if p.p.y < 0.05 && p.v.y < 0.0 { p.v = v3(p.v.x * 0.6, -p.v.y * 0.35, p.v.z * 0.6) }
+        } else {
+            let k: f32 = maxf(0.0, 1.0 - 2.4 * t)
+            p.v = v3(p.v.x * k, p.v.y * k, p.v.z * k)
+            if p.kind == 0 || p.kind == 5 { p.v.y += 6.5 * t }
+            if p.kind == 1 { p.v.y += 9.0 * t; p.v.x += 1.5 * t }
+        }
+        p.p = p.p.mad(p.v, t)
+        if p.p.y < p.size * 0.3 && p.kind != 2 && p.kind != 7 { p.p.y = p.size * 0.3 }
+        p.size += p.grow * t
+        w.parts[i] = p
+    }
+    for i in 0..MAXD {
+        if w.chunks[i].life <= 0.0 { continue }
+        let c: Chunk = w.chunks[i]
+        c.life -= dt
+        c.v.y -= 14.0 * dt
+        c.p = c.p.mad(c.v, dt)
+        let rest: f32 = if c.kind == 1 { 0.33 } else { 0.06 }
+        let g: f32 = w.ground(c.p.x, c.p.y, c.p.z) + rest
+        if c.p.y < g {
+            c.p.y = g
+            let hard: bool = c.v.y < -1.5
+            let grip: f32 = if hard { 0.7 } else { maxf(0.0, 1.0 - 3.0 * dt) }
+            let up: f32 = if hard { -c.v.y * 0.42 } else { 0.0 }
+            c.v = v3(c.v.x * grip, up, c.v.z * grip)
+            c.w = c.w.scale(if hard { 0.6 } else { maxf(0.0, 1.0 - 6.0 * dt) })
+        }
+        c.q = c.q.spin(c.w, dt)
+        w.chunks[i] = c
+    }
+    for i in 0..8u64 { w.lights[i].power *= maxf(0.0, 1.0 - 5.0 * dt) }
+}

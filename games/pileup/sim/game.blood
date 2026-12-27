@@ -1,0 +1,349 @@
+/// Per-frame director: driving, traffic, slow motion, scoring and GPU output.
+namespace pile
+
+pub fn World.crash(mut w: World, rel: f32) {
+    if w.crashed != 0 { return }
+    w.crashed = 1
+    w.since = 0.0
+    w.quiet = 0.0
+    w.charge = 0.0
+    w.bodies[0].mode = WRECK
+    w.bodies[0].v.y += 2.2
+    w.bodies[0].w = v3(-1.6, w.sgn() * 2.0, w.sgn() * 2.0)
+    w.slow(0.14, 1.15)
+    w.emit(EV_CRASH, w.bodies[0].p, rel, 0.0)
+}
+
+fn World.drive(mut w: World, dt: f32) {
+    let b: Body = w.bodies[0]
+    // Bit 5: foot (or finger) down. Off it, the car brakes to a stop.
+    if w.hold & 32 != 0 {
+        b.spd += ((66.0 - b.spd) * 0.42 - w.grade(b.p.z) * 9.0) * dt
+        b.brake = 0.0
+    } else {
+        if w.air == 0 { b.spd = maxf(0.0, b.spd - (9.0 + 0.2 * b.spd) * dt) }
+        b.brake = 1.0
+    }
+    w.vx += (w.steer * 17.0 - w.vx) * minf(1.0, 8.0 * dt)
+    w.vx *= minf(1.0, 0.2 + b.spd / 12.0)
+    b.p.x += w.vx * dt
+    b.p.z -= b.spd * dt
+    let below: bool = w.deck_h > 0.0 && b.p.y < w.deck_h
+    let lim: f32 = if below { 34.0 } else { w.road_w - 1.1 }
+    if absf(b.p.x) > lim {
+        b.p.x = clampf(b.p.x, -lim, lim)
+        if absf(w.vx) > 3.0 { w.sparks(b.p, v3(0.0, 1.0, -b.spd * 0.6), 2) }
+        w.vx *= 0.3
+    }
+    let feet: f32 = b.p.y - b.h.y
+    let g: f32 = w.ground(b.p.x, feet + 0.3, b.p.z - 1.0)
+    if w.air == 0 {
+        if g < feet - 0.3 {
+            w.air = 1
+        } else if 13.0 + w.bend(b.p, b.v) < -0.5 {
+            // The road falls away faster than the car can.
+            w.air = 1
+            b.v.y = 0.6
+        } else {
+            b.v.y = clampf((g - feet) / maxf(dt, 0.0005), 0.0, 9.0)
+            b.p.y = g + b.h.y
+        }
+    }
+    if w.air != 0 {
+        b.v.y -= (13.0 + w.bend(b.p, b.v)) * dt
+        b.p.y += b.v.y * dt
+        if b.p.y - b.h.y <= g && b.v.y < 0.0 {
+            w.emit(EV_LAND, b.p, -b.v.y, 0.0)
+            w.sparks(b.p, v3(0.0, 2.0, -b.spd * 0.7), 14)
+            b.p.y = g + b.h.y
+            b.v.y = 0.0
+            w.air = 0
+        }
+    }
+    b.v = v3(w.vx, b.v.y, -b.spd)
+    let pitch: f32 = clampf(b.v.y / maxf(b.spd, 6.0), -0.35, 0.35) * 0.5
+    let yaw = Quat.yaw(-w.vx / maxf(b.spd, 20.0) * 1.1)
+    let roll = Quat { x: 0.0, y: 0.0, z: w.vx * 0.0035, w: 1.0 }
+    b.q = yaw.mul(Quat { x: pitch, y: 0.0, z: 0.0, w: 1.0 }).mul(roll).unit()
+    b.axes()
+    w.bodies[0] = b
+    for s in 0..w.n_solid.to_u64() {
+        let q: Solid = w.solids[s]
+        let d = b.p.sub(q.c)
+        if q.kind != 3 && absf(d.x) < q.h.x + 0.9 && absf(d.y) < q.h.y + 0.5 && absf(d.z) < q.h.z + 2.2 { w.crash(b.spd) }
+    }
+    if -b.p.z > w.hub + 170.0 && w.crashed == 0 && w.done == 0 {
+        w.done = 1
+        w.missed = 1
+        w.emit(EV_DONE, b.p, 0.0, 0.0)
+    }
+}
+
+/// After the crash the wreck is on its own: it goes wherever it was thrown until friction or something solid stops it.
+/// Bodywork scraping along at motorway speed sheds the worst of it; a throw is too slow to notice.
+fn World.scrape(mut w: World, dt: f32) {
+    let v: V3 = w.bodies[0].v
+    let s: f32 = std.f32.sqrt(v.x * v.x + v.z * v.z)
+    if s < 20.0 { return }
+    let k: f32 = maxf(0.0, 1.0 - 0.014 * (s - 20.0) * (s - 20.0) / s * dt)
+    w.bodies[0].v.x = v.x * k
+    w.bodies[0].v.z = v.z * k
+}
+
+/// How hard the player's own blast throws the wreck, in metres a second.
+const THROW: f32 = 16.0
+
+/// Cars join and leave the road at least this far from the player.
+const SIGHT: f32 = 160.0
+
+fn World.traffic(mut w: World, dt: f32) {
+    let hero: V3 = w.bodies[0].p
+    let spare: u32 = 0
+    for i in 1..MAXB { if w.bodies[i].mode == FREE { spare += 1 } }
+    for i in 1..MAXB {
+        if w.bodies[i].mode != DRIVE || w.bodies[i].unit() { continue }
+        let b: Body = w.bodies[i]
+        if b.kind == TANKER || b.kind == TRAILER { continue }
+        let l: Lane = w.lanes[b.lane.to_u64()]
+        let fwd = if l.axis == 0 { v3(l.dir, 0.0, 0.0) } else { v3(0.0, 0.0, l.dir) }
+        let gap: f32 = 1000.0
+        let lead: f32 = 0.0
+        let ruin: bool = false
+        for j in 1..MAXB {
+            let m: u32 = w.bodies[j].mode
+            if j == i || m == FREE || j.to_u32() == b.mate { continue }
+            let d = w.bodies[j].p.sub(b.p)
+            let along: f32 = d.dot(fwd)
+            if along <= 0.0 || along > 75.0 { continue }
+            let lat: f32 = std.f32.sqrt(maxf(0.0, d.x * d.x + d.z * d.z - along * along))
+            let same: bool = w.bodies[j].lane == b.lane && m != WRECK
+            let wide: f32 = if same { w.bodies[j].h.x } else { w.bodies[j].h.x + w.bodies[j].h.z * 0.35 }
+            if lat > b.h.x * 0.8 + wide { continue }
+            let g: f32 = along - b.h.z - (if same { w.bodies[j].h.z } else { w.bodies[j].h.x + w.bodies[j].h.z * 0.3 })
+            if g < gap {
+                gap = g
+                ruin = m == WRECK
+                lead = if same { w.bodies[j].spd } else { 0.0 }
+            }
+        }
+        let want: f32 = b.cruise
+        let near: bool = gap < 6.0 + b.spd * 1.7
+        if ruin && near && (w.since < 9.0 || b.seed < 0.16) {
+            // Half the drivers are looking at the fireball, not the road. Later arrivals mostly see it coming.
+            if b.alert > 50.0 { near = false } else {
+                w.bodies[i].alert = b.alert - dt
+                if b.alert > 0.0 { near = false }
+                if b.alert > 0.0 && b.alert - dt <= 0.0 { w.emit(EV_HORN, b.p, b.seed, 0.0) }
+            }
+        }
+        if near { want = minf(want, maxf(0.0, lead + (gap - 3.0) * 0.7)) }
+        let s: f32 = b.spd
+        if want < s { s = maxf(want, s - 13.0 * dt) } else { s = minf(want, s + 4.0 * dt) }
+        w.bodies[i].brake = if want < b.spd - 0.3 { 1.0 } else { 0.0 }
+        w.bodies[i].spd = s
+        w.bodies[i].v = fwd.scale(s)
+        w.bodies[i].p = b.p.mad(fwd, s * dt)
+        if b.mate != NONE {
+            let m: u64 = b.mate.to_u64()
+            w.bodies[m].v = fwd.scale(s)
+            w.bodies[m].spd = s
+            w.bodies[m].p = w.bodies[m].p.mad(fwd, s * dt)
+        }
+        let at: f32 = w.bodies[i].p.dot(fwd)
+        if at > maxf(l.s1, minf(hero.dot(fwd) + SIGHT, l.s1 + 60.0)) {
+            if b.mate != NONE { w.bodies[b.mate.to_u64()].mode = FREE }
+            w.bodies[i].mode = FREE
+            w.bodies[i].mate = NONE
+        }
+    }
+    for k in 0..w.n_lane.to_u64() {
+        let l: Lane = w.lanes[k]
+        let seen: f32 = (if l.axis == 0 { hero.x } else { hero.z }) * l.dir
+        // Traffic following the player up the road starts once they are well clear of it.
+        if l.late == 2 || (l.late == 1 && seen < l.s0 + 60.0) { continue }
+        w.lanes[k].wait = l.wait - dt
+        if l.wait > 0.0 { continue }
+        let from: f32 = maxf(minf(l.s0, seen - SIGHT), l.s0 - 60.0)
+        let clear: bool = true
+        for j in 1..MAXB {
+            if w.bodies[j].mode == FREE || w.bodies[j].lane != k.to_u32() { continue }
+            let at: f32 = (if l.axis == 0 { w.bodies[j].p.x } else { w.bodies[j].p.z }) * l.dir
+            if at - w.bodies[j].h.z < from + 6.0 { clear = false; break }
+        }
+        // Always leave room for the emergency services.
+        if !clear || spare < 10 { w.lanes[k].wait = 0.3; continue }
+        spare -= 2
+        let kind: u32 = w.pick()
+        let used: f32 = w.enter(k, from, kind, DRIVE)
+        let gap: f32 = l.gap * w.range(0.6, 1.5)
+        w.lanes[k].wait = (used + gap) / l.speed
+    }
+}
+
+fn World.collect(mut w: World) {
+    for t in 0..w.n_tok.to_u64() {
+        if w.tokens[t].on == 0 { continue }
+        let d = w.tokens[t].p.sub(w.bodies[0].p)
+        if d.dot(d) > 7.5 { continue }
+        w.tokens[t].on = 0
+        if w.tokens[t].kind == 1 { w.mult = w.mult * 2.0 } else { w.damage += 25000.0 }
+        w.emit(EV_TOKEN, w.tokens[t].p, w.tokens[t].kind.to_f32(), 0.0)
+    }
+}
+
+pub fn World.tick(mut w: World, rdt: f32) {
+    w.rdt = rdt
+    w.time += rdt
+    let want: f32 = 1.0
+    if w.slow_t > 0.0 {
+        w.slow_t -= rdt
+        want = w.slow_ts
+    }
+    if w.crashed != 0 && w.done == 0 && w.hold & 1 != 0 { want = minf(want, 0.3) }
+    // Bit 3: the player is holding the button down and aiming.
+    if w.crashed != 0 && w.done == 0 && w.hold & 8 != 0 { want = 0.07 }
+    // Bit 4: the scene is held still for a look around.
+    if w.done != 0 { want = if w.hold & 16 != 0 { 0.0 } else { 0.45 } }
+    w.ts += (want - w.ts) * minf(1.0, (if want < w.ts { 16.0 } else { 3.5 }) * rdt)
+    let dt: f32 = rdt * w.ts
+    w.clock += dt
+
+    if w.crashed != 0 {
+        w.since += dt
+        w.quiet += dt
+        w.scrape(dt)
+        if w.ready == 0 && w.charge >= w.need && w.done == 0 {
+            w.ready = 1
+            // A breath to look around and pick the moment.
+            w.slow(0.3, 0.9)
+            w.emit(EV_READY, w.bodies[0].p, 0.0, 0.0)
+        }
+        if w.ready == 1 && w.hold & 2 != 0 && w.done == 0 {
+            w.ready = 0
+            w.charge = 0.0
+            w.need += 5.0
+            w.explode(0)
+            // One throw, in the direction aimed. No steering after that.
+            w.bodies[0].v.x = w.bodies[0].v.x * 0.25 + w.steer * THROW
+            w.bodies[0].v.z = w.bodies[0].v.z * 0.25 - w.push * THROW
+            w.slow(0.34, 1.0)
+            w.emit(EV_BREAKER, w.bodies[0].p, 0.0, 0.0)
+        }
+        let patience: f32 = if w.ready == 1 { 5.5 } else { 2.8 }
+        if w.done == 0 && ((w.quiet > patience && w.since > 4.0) || w.since > 28.0) {
+            w.done = 1
+            w.emit(EV_DONE, w.bodies[0].p, 0.0, 0.0)
+        }
+    }
+    w.traffic(dt)
+    w.units(dt)
+    let steps: u64 = (dt * 120.0).to_u64() + 1
+    let h: f32 = dt / steps.to_f32()
+    for _s in 0..steps {
+        // Bit 2 of `hold` keeps the car on the grid during the flyover.
+        if w.bodies[0].mode == HERO && w.hold & 4 == 0 { w.drive(h) }
+        w.substep(h)
+    }
+    w.collect()
+    if w.crashed != 0 { w.sweep() }
+    w.smoulder(dt)
+    w.burn(dt)
+    w.drift(dt, if w.crashed != 0 && w.hold & 16 == 0 { maxf(dt, rdt * 0.6) } else { dt })
+}
+
+fn tint(c: u32) -> V3 {
+    v3(((c >> 16) & 255).to_f32() / 255.0, ((c >> 8) & 255).to_f32() / 255.0, (c & 255).to_f32() / 255.0)
+}
+
+/// Fill the instance and sprite buffers for a camera at `eye` looking along `dir`.
+pub fn World.present(mut w: World, eye: V3, dir: V3) {
+    let n: u64 = 0
+    for k in 0..KINDS {
+        w.kstart[k] = n.to_u32()
+        for i in 0..MAXB {
+            if w.bodies[i].mode == FREE || w.bodies[i].kind.to_u64() != k { continue }
+            let b: Body = w.bodies[i]
+            let glow: f32 = if b.fuse >= 0.0 { 1.0 } else { clampf(b.smolder * 0.12, 0.0, 0.8) }
+            let live: f32 = if b.mode == WRECK { 0.0 } else { 1.0 }
+            w.inst[n] = Inst {
+                p: b.p, burnt: b.burnt, q: b.q, dent: b.dent, rgb: tint(b.paint)
+                seed: b.seed, glow, brake: b.brake, boom: b.boom.to_f32(), live
+            }
+            n += 1
+        }
+        w.kcount[k] = n.to_u32() - w.kstart[k]
+    }
+    // Debris: panels first, wheels after (kind slot 11 holds the wheel range).
+    let c: u64 = 0
+    for pass in 0..2u32 {
+        if pass == 1 { w.kstart[11] = c.to_u32() }
+        for i in 0..MAXD {
+            if w.chunks[i].life <= 0.0 || w.chunks[i].kind != pass { continue }
+            let h: Chunk = w.chunks[i]
+            let fade: f32 = minf(1.0, h.life)
+            w.chunks_out[c] = Inst {
+                p: h.p, burnt: h.burnt, q: h.q, dent: Quat { x: h.s.x * fade, y: h.s.y * fade, z: h.s.z * fade, w: 0.0 }
+                rgb: tint(h.paint), seed: 0.5, glow: 0.0, brake: 0.0, boom: 0.0, live: 0.0
+            }
+            c += 1
+        }
+    }
+    w.kcount[11] = c.to_u32() - w.kstart[11]
+    w.n_chunk = c.to_u32()
+
+    // Back-to-front counting sort so smoke and fire blend correctly.
+    for k in 0..257u64 { w.bucket[k] = 0 }
+    for i in 0..MAXP {
+        w.order[i] = 999
+        if w.parts[i].life <= 0.0 { continue }
+        let depth: f32 = w.parts[i].p.sub(eye).dot(dir)
+        if depth < 0.4 { continue }
+        let b: u32 = 255 - minf(depth * 1.6, 255.0).to_u32()
+        w.order[i] = b
+        w.bucket[b.to_u64() + 1] += 1
+    }
+    for k in 1..257u64 { w.bucket[k] += w.bucket[k - 1] }
+    w.n_sprite = w.bucket[256]
+    for i in 0..MAXP {
+        let b: u32 = w.order[i]
+        if b == 999 { continue }
+        let at: u32 = w.bucket[b.to_u64()]
+        w.bucket[b.to_u64()] = at + 1
+        let p: Part = w.parts[i]
+        w.sprites[at.to_u64()] = Sprite {
+            p: p.p, size: p.size, kind: p.kind.to_f32(), t: 1.0 - p.life / p.span
+            rot: p.seed * 6.28 + p.life * (p.seed - 0.5) * 1.6, seed: p.seed, v: p.v, pad: 0.0
+        }
+    }
+}
+
+// ── Exports ────────────────────────────────────────────────────────────────────────────────────
+
+@export("pl_size")
+pub fn size() -> u32 { std.mem.size_of<World>().to_u32() }
+
+/// `ws` must be zeroed first.
+@export("pl_init")
+pub fn init(mut ws: [World], seed: u32, scene: u32) { ws[0].build(seed, scene) }
+
+@export("pl_tick")
+pub fn step(mut ws: [World], dt: f32, steer: f32, push: f32, hold: u32) {
+    ws[0].steer = clampf(steer, -1.0, 1.0)
+    ws[0].push = clampf(push, -1.0, 1.0)
+    ws[0].hold = hold
+    ws[0].tick(clampf(dt, 0.0005, 0.05))
+}
+
+@export("pl_present")
+pub fn present(mut ws: [World], ex: f32, ey: f32, ez: f32, dx: f32, dy: f32, dz: f32) {
+    ws[0].present(v3(ex, ey, ez), v3(dx, dy, dz))
+}
+
+/// Keeps every export reachable from the build entry.
+@export("pl_root")
+pub fn root(mut ws: [World]) -> u32 {
+    init(mut ws, 1, 0)
+    step(mut ws, 0.016, 0.0, 0.0, 0)
+    present(mut ws, 0.0, 0.0, 0.0, 0.0, 0.0, -1.0)
+    size()
+}

@@ -1,0 +1,14 @@
+{
+  "name": "@ericclemmons/arcade",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "serve": "node serve.mjs",
+    "publish:live": "node publish.mjs"
+  },
+  "devDependencies": {
+    "cf": "^1.4.0"
+  }
+}

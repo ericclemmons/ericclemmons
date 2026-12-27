@@ -4,4 +4,5 @@ export const navLinks = [
   { href: '/projects', label: 'Projects' },
   { href: '/speaking', label: 'Speaking' },
   { href: '/uses', label: 'Uses' },
+  { href: 'https://arcade.ericclemmons.com', label: 'Arcade' },
 ]

@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Uzzly</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#ffc629">
+<meta name="description" content="Race to match the card with painted blocks. Two phones, one QR code.">
+<meta property="og:title" content="Uzzly">
+<meta property="og:description" content="Race me: turn your blocks to match the card.">
+<meta property="og:url" content="https://arcade.ericclemmons.com/uzzly/">
+<meta property="og:image" content="https://arcade.ericclemmons.com/art/uzzly-poster.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'><rect width='8' height='8' rx='1' fill='%23fffdf7'/><path d='M0 8V0a8 8 0 0 1 8 8z' fill='%23f0442b'/></svg>">
+<link rel="preload" href="/rubik.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/client/style.css">
+</head>
+<body data-screen="loading">
+<main>
+  <header id="intro">
+    <h1>Uzzly</h1>
+    <p>You each get the same painted blocks. First to turn them into the picture on the card wins.</p>
+  </header>
+
+  <section id="top" aria-label="Race">
+    <ul id="chips"></ul>
+    <div id="cardbox"><canvas id="card" role="img" aria-label="The picture to match"></canvas><time id="time">0:00</time></div>
+  </section>
+
+  <div id="stage"><canvas id="canvas" aria-label="Your blocks"></canvas><div id="count" hidden aria-live="assertive"></div></div>
+
+  <footer id="homebar">
+    <button id="create" class="go">Start a game</button>
+    <form id="codeform"><label for="code">Got a code?</label><input id="code" maxlength="4" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="ABCD"><button>Join</button></form>
+  </footer>
+
+  <footer id="playbar"><p id="hint"></p><button id="skip">Skip this card</button></footer>
+
+  <footer id="result" aria-live="polite">
+    <h2 id="verdict"></h2><p id="detail"></p>
+    <div><button id="next" class="go">Next card</button><button id="change">Change level</button></div>
+  </footer>
+
+  <section id="lobby">
+    <div id="join">
+      <div id="qr"></div>
+      <div id="how"><h2>Scan to play</h2><p>Point the other phone’s camera here, or use code <b id="roomcode"></b>.</p><button id="share">Send the link instead</button></div>
+    </div>
+    <div id="setup">
+      <div id="rules"><h2>Match the card first</h2><p>Everyone gets the same blocks. Turn yours until the tops look like the card. First to 3 cards wins.</p></div>
+      <ul id="people"></ul>
+      <div id="levels" role="group" aria-label="Difficulty"></div>
+      <p id="levelnote"></p>
+      <button id="start" class="go">Start the race</button>
+      <button id="invite" hidden>Invite someone else</button>
+    </div>
+  </section>
+</main>
+<p id="net" role="status" hidden></p>
+<p id="nogl" hidden>This browser can’t draw 3D graphics. Open the link in Safari or Chrome.</p>
+<script type="module" src="/client/app.js"></script>
+</body>
+</html>

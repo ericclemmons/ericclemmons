@@ -1,0 +1,9 @@
+/// Pileup: the crash simulation, compiled to wasm32 and driven by game/index.html.
+Package {
+    name: "pileup"
+    version: "0.1.0"
+    src: "."
+    entry: "pile.root"
+    caps: []
+    ffi: Ffi { symbols: ["pl_*"] }
+}

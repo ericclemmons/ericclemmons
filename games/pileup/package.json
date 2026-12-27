@@ -1,0 +1,11 @@
+{
+  "name": "@games/pileup",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node game/pack.mjs && python3 -m http.server 8080 -d dist",
+    "build": "node game/pack.mjs",
+    "build:sim": "./build.sh"
+  }
+}
