@@ -5,7 +5,7 @@ import jsQR from 'jsqr';
 import { PNG } from 'pngjs';
 import * as G from '../src/shared.js';
 
-const base = process.argv[2] || 'http://localhost:8787/quarter-turn/';
+const base = process.argv[2] || 'http://localhost:8787/uzzly/';
 const dir = process.argv[3];
 const browser = await chromium.launch({ channel: 'chrome' });
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));

@@ -102,7 +102,7 @@ importers:
 
   games/pileup: {}
 
-  games/quarter-turn:
+  games/uzzly:
     dependencies:
       qrcode-generator:
         specifier: ^2.0.4

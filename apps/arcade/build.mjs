@@ -84,7 +84,7 @@ fs.writeFileSync(
   new URL('404.html', dist),
   '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Not here</title><style>body{font:18px system-ui;padding:15vh 24px;background:#1b1c1e;color:#fff}a{color:#ffd23d}</style><p>There is no game at this address. <a href="/">See all the games</a></p>',
 )
-// The arcade answers /quarter-turn; the game's own Worker answers /quarter-turn/ and below.
+// The arcade answers /uzzly; the game's own Worker answers /uzzly/ and below.
 fs.writeFileSync(
   new URL('_redirects', dist),
   games.filter((g) => g.server).map((g) => `/${g.slug} /${g.slug}/ 301\n`).join(''),

@@ -16,7 +16,7 @@ const store = (s) => ({
 });
 const forever = store(() => localStorage), tab = store(() => sessionStorage);
 
-const base = import.meta.env.BASE_URL; // '/quarter-turn/'
+const base = import.meta.env.BASE_URL; // '/uzzly/'
 const code = location.pathname.match(/\/r\/([a-z]{4})\/?$/i)?.[1].toUpperCase();
 let board;
 try {
@@ -89,7 +89,7 @@ function room(code) {
   $('qr').innerHTML = `<svg viewBox="-3 -3 ${n + 6} ${n + 6}" shape-rendering="crispEdges" role="img" aria-label="QR code to join this game"><path d="${path}"/></svg>`;
   $('roomcode').textContent = code;
   $('share').onclick = async () => {
-    if (navigator.share) return navigator.share({ title: 'Quarter Turn', text: 'Race me', url }).catch(() => {});
+    if (navigator.share) return navigator.share({ title: 'Uzzly', text: 'Race me', url }).catch(() => {});
     try { await navigator.clipboard.writeText(url); $('share').textContent = 'Link copied'; }
     catch { prompt('Copy this link', url); }
   };

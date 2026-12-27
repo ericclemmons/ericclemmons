@@ -1,8 +1,8 @@
-# Quarter Turn
+# Uzzly
 
 A 3D block-matching race for two to four phones. One person starts a game, everyone else scans the QR code, and the first to turn their blocks into the picture on the card wins it.
 
-**[Play it in the arcade](https://arcade.ericclemmons.com/quarter-turn/)**
+**[Play it in the arcade](https://arcade.ericclemmons.com/uzzly/)**
 
 <p>
   <img src="docs/home.png" width="240" alt="Home screen with four painted 3D blocks">
@@ -23,8 +23,8 @@ First to three cards wins the match. The four levels go from Easy (4 blocks, alr
 From the root of the repo, `pnpm arcade` runs it with the other games and `pnpm arcade:publish` puts it live. For this game alone, with live reload:
 
 ```sh
-cd games/quarter-turn
-pnpm dev         # http://localhost:8787/quarter-turn/, also for phones on your Wi-Fi
+cd games/uzzly
+pnpm dev         # http://localhost:8787/uzzly/, also for phones on your Wi-Fi
 ```
 
 These use [`cf`, the Cloudflare CLI](https://developers.cloudflare.com/cf/), with Vite. The Worker is configured in `cloudflare.config.ts`.

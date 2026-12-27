@@ -6,7 +6,7 @@ const DAY = 86400000;
 
 export default {
   async fetch(req) {
-    const m = new URL(req.url).pathname.match(/^\/quarter-turn\/api\/room\/([A-Z]{4})$/);
+    const m = new URL(req.url).pathname.match(/^\/uzzly\/api\/room\/([A-Z]{4})$/);
     if (!m) return new Response('Not found', { status: 404 });
     if (req.headers.get('Upgrade') !== 'websocket') return new Response('Expected a WebSocket', { status: 426 });
     return exports.Room.get(exports.Room.idFromName(m[1])).fetch(req);
