@@ -40,7 +40,9 @@ fn World.drive(mut w: World, dt: f32) {
     if w.air == 0 {
         if g < feet - 0.3 {
             w.air = 1
-        } else if 13.0 + w.bend(b.p, b.v) < -0.5 {
+            // Off a ramp where the road drops away too, a full launch would sail over the whole junction.
+            if 13.0 + w.bend(b.p, b.v) < 6.0 { b.v.y = minf(b.v.y, 2.0) }
+        } else if g <= feet + 0.01 && 13.0 + w.bend(b.p, b.v) < -0.5 {
             // The road falls away faster than the car can.
             w.air = 1
             b.v.y = 0.6
@@ -52,7 +54,7 @@ fn World.drive(mut w: World, dt: f32) {
     if w.air != 0 {
         b.v.y -= (13.0 + w.bend(b.p, b.v)) * dt
         b.p.y += b.v.y * dt
-        if b.p.y - b.h.y <= g && b.v.y < 0.0 {
+        if b.p.y - b.h.y <= g && (b.v.y < 0.0 || g > 0.0) {
             w.emit(EV_LAND, b.p, -b.v.y, 0.0)
             w.sparks(b.p, v3(0.0, 2.0, -b.spd * 0.7), 14)
             b.p.y = g + b.h.y
