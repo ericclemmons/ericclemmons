@@ -43,7 +43,7 @@ fn open(p: vec3f) -> f32 {
   let S = vec2f(textureDimensions(t0)); let z = textureLoad(t0, vec2i(i.uv * S), 0).r; let d = ray(i.uv); let l = length(d); let far = min(z, 110.); let N = 18; let dn = d / l; let mu = dot(dn, V.sun.xyz); let g = .72; let hg = (1. - g * g) / pow(1. + g * g - 2. * g * mu, 1.5) * .0796;
   var c = 0.; let j = wobble(i.pos.xy); var was = 0.;
   for (var k = 0; k < N; k++) { let u = (f32(k) + j) / f32(N); let t = far * u * u; let p = V.eye.xyz + d * t; let hgt = max(p.y - hill(p.xz), 0.); c += open(p) * (t - was) * exp(-hgt * .045 - t * .012); was = t; }
-  var o = V.sun_c.rgb * c * l * (hg + .025) * .0105 * V.sky.w;
+  var o = V.sun_c.rgb * c * l * (min(hg, .55) + .02) * .0021 * V.sky.w;
   // The glow round a fire has an exact answer, no marching needed.
   for (var k = 0; k < 8; k++) { let L = lamp_at(k); if (L.w < .05) { continue; } let q = V.lamp[k].xyz - V.eye.xyz; let b = dot(q, dn); let h = sqrt(max(dot(q, q) - b * b, .3)); o += L.col * L.w * (atan((z * l - b) / h) + atan(b / h)) / h * .0022 * V.sky.w; }
   return vec4f(o, 1.);

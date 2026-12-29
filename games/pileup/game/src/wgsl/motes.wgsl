@@ -12,7 +12,9 @@ fn dice(a: u32, b: u32) -> vec3f { let h = pcg3d(vec3u(a, B.seed, b)); return ve
 @compute @workgroup_size(64) fn emit(@builtin(global_invocation_id) id: vec3u) {
   if (id.x >= B.count) { return; } let slot = (B.first + id.x) % arrayLength(&motes); let r = dice(id.x, 1u); let s = dice(id.x, 2u); let k = B.kind; var m: Mote;
   let up = r.x * select(2., 1.25, k != 4u) - select(1., .25, k != 4u); let a = r.y * TAU; let f = sqrt(max(1. - up * up, 0.)); let d = vec3f(cos(a) * f, up, sin(a) * f);
-  m.at = vec4f(B.at.xyz + d * B.at.w * pow(s.x, .4), B.look.w); m.vel = vec4f(B.vel.xyz * (.5 + s.y) + d * B.vel.w * (.12 + 1.1 * s.z * s.z), r.z);
+  m.at = vec4f(B.at.xyz + d * B.at.w * pow(s.x, .4), B.look.w); // Blasts are never even: some directions get long jets, others almost nothing.
+  let jet = vn(d * 2.6 + f32(B.seed & 255u)); let far = pow(jet, 1.8) * 1.9 * (.2 + s.z * s.z);
+  m.vel = vec4f(B.vel.xyz * (.3 + 1.2 * s.y) + d * B.vel.w * mix(far, .12 + 1.1 * s.z * s.z, select(0., 1., k > 1u && k != 4u)), r.z);
   m.info = vec4f(f32(k), 0., B.look.y * (.35 + 1.1 * s.x * s.y + .3 * r.z), B.look.x * (.5 + 1.3 * s.y * s.y)); motes[slot] = m;
 }
 // How far from the camera the last frame's picture is at this point, or -1 off screen.

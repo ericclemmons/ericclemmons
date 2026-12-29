@@ -68,12 +68,18 @@ function gore(on) {
   $('lead').textContent = on ? 'Launch one car into rush hour. Every one of them is full of blood. Fill the street.' : 'Launch one car into rush hour. Blow it up. Land it on something bigger.';
   $('score').setAttribute('aria-label', on ? 'Blood lost so far' : 'Damage so far'); if (G.state !== 'title') next$();
 }
+// What flies off: glass and sparks from a knock, a storm of burning bits from a blast. It all lives on the graphics card (wgsl/motes.wgsl).
+function shower(p, a, blast, v = [0, 0, 0]) {
+  if (BLOOD) { const n = blast ? 5200 * a : 26 * a; R3.throw(MOTE.DROP, n, p, [v[0], blast ? 4 : 1, v[2]], blast ? 9 + 5 * a : 5, 0.022, blast ? 3 : 1.6, blast ? 1.1 : 0.4); if (!blast) R3.throw(MOTE.GLASS, 12 * a, p, [v[0], 1.4, v[2]], 5, 0.013, 5, 0.6); return; }
+  if (!blast) { R3.throw(MOTE.SPARK, 13 * a, p, [v[0], 1.5, v[2]], 9 + a * 0.6, 0.009, 0.8, 0.3); R3.throw(MOTE.GLASS, 22 * a, p, [v[0], 1.6, v[2]], 5.5, 0.013, 6, 0.6); R3.throw(MOTE.CHIP, 5 * a, p, [v[0], 1.8, v[2]], 6, 0.022, 4, 0.5); return; }
+  const k = Math.min(2.6, a); R3.throw(MOTE.SPARK, 1500 * k, p, [0, 5, 0], 24 + 6 * k, 0.012, 1.8, 0.9); R3.throw(MOTE.EMBER, 3000 * k, p, [0, 4.5, 0], 8 + 3 * k, 0.02, 4.2, 1.8 * k); R3.throw(MOTE.GLASS, 1300 * k, p, [0, 5, 0], 15, 0.014, 7, 0.9); R3.throw(MOTE.SOOT, 1100 * k, p, [0, 5, 0], 9 + 2 * k, 0.034, 6, 1.6 * k); R3.throw(MOTE.CHIP, 700 * k, p, [0, 6, 0], 14, 0.03, 5, 1);
+}
 function onEvents(play) {
   const eye = G.cam.eye;
   for (const e of sim.events()) {
     const d = Math.hypot(e.p[0] - eye[0], e.p[1] - eye[1], e.p[2] - eye[2]), near = Math.min(1, 26 / (d + 6)), s = play ? near : 0;
-    if (e.t === EV.IMPACT) { if (s) snd.hit(e.a, s); G.shake = Math.max(G.shake, Math.min(0.5, e.a * 0.022) * near); }
-    else if (e.t === EV.BOOM) { crowd.shock(e.p, e.a);
+    if (e.t === EV.IMPACT) { if (e.a > 1) shower(e.p, Math.min(14, e.a), false); if (s) snd.hit(e.a, s); G.shake = Math.max(G.shake, Math.min(0.5, e.a * 0.022) * near); }
+    else if (e.t === EV.BOOM) { crowd.shock(e.p, e.a); shower(e.p, e.a, true);
       if (s) { snd.boom(e.a, s); let d = 30; for (const c of R3.parked || []) d = Math.min(d, Math.hypot(c.x - e.p[0], c.z - e.p[2])); if (d < 24) snd.alarm(1 - d / 34); } G.shake = Math.max(G.shake, Math.min(1.5, 0.5 * e.a) * near); G.flash = Math.max(G.flash, Math.min(1, e.a * 0.4) * near); if (e.p[1] < 4) R3.decal(e.p[0], 0.05, e.p[2], 3.2 * Math.sqrt(e.a) + 1, 1, 0, 0.42, 1); spill(e.p, e.a);
       if (!G.hot || e.a >= G.hot.a * 0.9 || G.t - G.hot.t > 1.2) G.hot = { p: e.p, a: e.a, t: G.t };
       if (play) { if (e.b >= 3) call(`Chain ×${e.b}`); if (e.a > 1.5 && navigator.vibrate) navigator.vibrate(60); }
@@ -81,7 +87,7 @@ function onEvents(play) {
     else if (!play) continue;
     else if (e.t === EV.MONEY) { const q = e.b && G.pops[G.pops.length - 1]; if (q && q.town && q.t < 0.5) { q.town += e.a; q.el.textContent = '+' + money(q.town); q.el.className = 'town' + (q.town > 38000 ? ' xl' : q.town > 13000 ? ' l' : ''); q.t = Math.min(q.t, 0.2); } else if (e.a >= (e.b ? 1500 : 4000)) pop(e.p, '+' + money(e.a), (e.a > 38000 ? 'xl' : e.a > 13000 ? 'l' : '') + (e.b ? ' town' : ''), e.b ? e.a : 0); }
     else if (e.t === EV.TOKEN) { snd.token(e.a); if (!e.a) G.cash += 25000; pop(e.p, e.a ? (BLOOD ? '×2 blood' : '×2 damage') : '+' + money(25000), 'tok'); }
-    else if (e.t === EV.CRASH) { G.flash = 0.5; G.shake = 0.9; G.crashT = G.t; input.level(); snd.burst('bandpass', 2400, 300, 0.7, 0.7); snd.burst('highpass', 3800, 8000, 0.8, 0.3); if (navigator.vibrate) navigator.vibrate(120); input.look = true; hint(''); }
+    else if (e.t === EV.CRASH) { { const h = sim.hero(); shower(h.p, 16, false, [h.v[0] * 0.5, 0, h.v[2] * 0.5]); } G.flash = 0.5; G.shake = 0.9; G.crashT = G.t; input.level(); snd.burst('bandpass', 2400, 300, 0.7, 0.7); snd.burst('highpass', 3800, 8000, 0.8, 0.3); if (navigator.vibrate) navigator.vibrate(120); input.look = true; hint(''); }
     else if (e.t === EV.READY) { snd.ready(); G.calmT = 2.6; if (navigator.vibrate) navigator.vibrate([40, 50, 40]); if (store.get('blasts') < 4) hint(input.coarse ? 'Hold, drag to aim, let go' : 'Hold an arrow to aim, press Space'); }
     else if (e.t === EV.BREAKER) { store.set('blasts', store.get('blasts') + 1); G.wide = 1.6; G.free = null; hint(''); }
     else if (e.t === EV.LAND) { G.shake = Math.min(0.6, e.a * 0.12); snd.hit(Math.min(9, e.a * 1.6), 1); }
@@ -133,10 +139,15 @@ function moveCam(kind, a, b) {
   else { const s = F.R * k * 1.1, sy = Math.sin(F.yaw), cy = Math.cos(F.yaw); F.panned = true; F.tgt = [F.tgt[0] - cy * a * s - sy * b * s, F.tgt[1], F.tgt[2] + sy * a * s - cy * b * s]; const q = sim.hero().p; for (const i of [0, 2]) F.tgt[i] = Math.max(q[i] - 110, Math.min(q[i] + 110, F.tgt[i])); }
 }
 
-function skids() {
+// Metal on tarmac throws sparks back along the slide; anything on fire sheds embers.
+function trail(o, x, y, z, v, dt) {
+  const f = sim.f, g = sim.h('deckH') && y > 7.5 ? sim.h('deckH') : 0, h = f[o + BD.h + 1]; if (v > 5 && y - g < h + 0.25 && !BLOOD) { const a = Math.random() < 0.5 ? -1 : 1, w = f[o + BD.h] * 0.7; R3.throw(MOTE.SPARK, Math.min(v, 30) * 26 * dt * (0.5 + Math.random()), [x + f[o + BD.ax] * w * a, g + 0.06, z + f[o + BD.ax + 2] * w * a], [f[o + BD.v] * 0.55, 1.6, f[o + BD.v + 2] * 0.55], 3.4, 0.01, 0.8, 0.3); }
+  if ((f[o + BD.fuse] >= 0 || f[o + BD.smolder] > 0) && !BLOOD) R3.throw(MOTE.EMBER, 70 * dt * (0.5 + Math.random()), [x, y + h * 0.6, z], [0, 2.2, 0], 1.6, 0.013, 3.2, 1.1);
+}
+function skids(rdt) {
   const f = sim.f, u = sim.u; let burning = 0;
   for (let i = 0; i < MAXB; i++) {
-    const o = AT.bodies + i * BODY; if (u[o + BD.mode] !== 2) continue; if (f[o + BD.fuse] >= 0 || f[o + BD.smolder] > 0) burning++; if (u[o + BD.kind] === 10) continue; const x = f[o], y = f[o + 1], z = f[o + 2], v = Math.hypot(f[o + BD.v], f[o + BD.v + 2]), dk = sim.h('deckH') && y > 7.5 ? sim.h('deckH') : 0, lx = G.marks[i * 2], lz = G.marks[i * 2 + 1], dx = x - lx, dz = z - lz, L = Math.hypot(dx, dz);
+    const o = AT.bodies + i * BODY; if (u[o + BD.mode] !== 2) continue; if (f[o + BD.fuse] >= 0 || f[o + BD.smolder] > 0) burning++; if (u[o + BD.kind] === 10) continue; const x = f[o], y = f[o + 1], z = f[o + 2], v = Math.hypot(f[o + BD.v], f[o + BD.v + 2]); trail(o, x, y, z, v, rdt); const dk = sim.h('deckH') && y > 7.5 ? sim.h('deckH') : 0, lx = G.marks[i * 2], lz = G.marks[i * 2 + 1], dx = x - lx, dz = z - lz, L = Math.hypot(dx, dz);
     if (v < 4 || y - dk > f[o + BD.h + 1] + 0.4 || L > 6) { G.marks[i * 2] = x; G.marks[i * 2 + 1] = z; continue; } if (L < 0.8) continue;
     const w = f[o + BD.h] * 0.8, nx = -dz / L * w, nz = dx / L * w; for (const s of [-1, 1]) R3.decal((x + lx) / 2 + nx * s, dk + 0.045, (z + lz) / 2 + nz * s, BLOOD ? 0.34 : 0.13, dx / 2 * (BLOOD ? 1.12 : 1), dz / 2 * (BLOOD ? 1.12 : 1), BLOOD ? 0.9 : 0.42, BLOOD ? 6 : 0); G.marks[i * 2] = x; G.marks[i * 2 + 1] = z;
   } return burning;
@@ -208,13 +219,13 @@ function step(rdt) {
   if (G.state === 'title') { steer = Math.sin(G.t * 0.7 + G.seed % 7) * 0.55; if (sim.n('ready')) hold = 2; if (sim.n('done') && G.t > 9) demo(); }
   else if (G.state === 'fly') { hold = 4; if (G.t > 3.3) go(); }
   else if (G.state === 'run') { steer = input.steer; push = input.push; hold = input.aim && !input.blast ? 8 : 0; if (crashed) { const D = G.cam.dir, l = Math.hypot(D[0], D[2]) || 1, fx = D[0] / l, fz = D[2] / l, x = -fz * steer + fx * push, z = fx * steer + fz * push; steer = x; push = -z; G.nudge = Math.hypot(x, z) > 0.12 ? [x, z] : null; } if (input.blast) { hold = 2; input.aim = null; } if (sim.n('ready') && G.calmT > 0) { hold |= 1; G.calmT -= rdt; } } input.blast = false;
-  if (G.state === 'title' || input.gas) hold |= 32; const gas = input.gas; if (G.state === 'run' && !crashed) pedal(gas, rdt); sim.tick(rdt, steer, push, hold); onEvents(G.state !== 'title'); const h = sim.hero(); if (!crashed && sim.n('crashed')) crowd.shock(h.p, 1, true); crowd.update(Math.min(0.05, rdt * (G.frozen ? 0 : sim.h('ts'))), h, sim.n('crashed')); const burning = skids(), cam = camera(rdt);
+  const dt = G.frozen ? 0 : rdt * (sim.n('crashed') ? sim.h('ts') : 1); if (G.state === 'title' || input.gas) hold |= 32; const gas = input.gas; if (G.state === 'run' && !crashed) pedal(gas, rdt); sim.tick(rdt, steer, push, hold); onEvents(G.state !== 'title'); const h = sim.hero(); if (!crashed && sim.n('crashed')) crowd.shock(h.p, 1, true); crowd.update(Math.min(0.05, rdt * (G.frozen ? 0 : sim.h('ts'))), h, sim.n('crashed')); const burning = skids(dt), cam = camera(rdt);
   { let v = 0; if (G.state === 'run' && sim.units().inbound) for (let i = 1; i < MAXB; i++) { const o = AT.bodies + i * BODY; if (sim.f[o + BD.seed] >= 2 && sim.u[o + BD.mode] === 1) v = Math.max(v, 1 - Math.hypot(sim.f[o] - h.p[0], sim.f[o + 2] - h.p[2]) / 170, 0.05); } snd.siren(v); }
   snd.frame(h.spd, G.state === 'run' && !sim.n('crashed'), sim.h('ts'), G.state === 'title' ? 0 : burning, gas); sim.present(cam.flat, cam.dir); R3.settle(rdt * (sim.n('crashed') ? sim.h('ts') : 1));
   const was = G.last || cam.eye, still = G.frozen && Math.hypot(cam.eye[0] - was[0], cam.eye[1] - was[1], cam.eye[2] - was[2]) < 0.004 && G.lastDir && Math.hypot(...cam.dir.map((v, i) => v - G.lastDir[i])) < 0.0004; if (!still) { G.last = cam.eye; G.lastDir = cam.dir; } else { cam.eye = G.last; cam.dir = G.lastDir; } G.still = still;
   const wide = sim.n('crashed') || G.state === 'fly', fo = G.free ? G.free.tgt : sim.n('crashed') ? G.cam.tgt : [cam.flat[0] + cam.dir[0] * 25, sim.h('deckH') && cam.flat[1] > 8 ? 8 : 0, cam.flat[2] + cam.dir[2] * 25];
   const see = G.free || sim.n('crashed') ? (G.free ? G.free.tgt : h.p) : h.p, hp = HILL.lift(see);
-  R3.draw(cam, G.sky, HILL.lift(fo), { time: G.clock, dt: G.frozen ? 0 : rdt * (sim.n('crashed') ? sim.h('ts') : 1), still, shift: (G.shift = lerp(G.shift || 0, innerWidth > innerHeight * 1.2 && /title|done/.test(document.body.dataset.state) ? 0.42 : 0, 0.08)), shadowR: G.free ? Math.max(24, Math.min(80, G.free.R * 1.5)) : wide ? 36 : 30, hero: [hp[0], hp[1] + 0.3, hp[2], sim.n('crashed') ? (G.state === 'title' ? 0.5 : 0.93) : 0], cut: !sim.n('crashed') ? 0 : G.free && G.state === 'done' ? 0.5 : 1, blur: calm ? 0 : G.blur, flash: calm ? G.flash * 0.3 : G.flash, slow: sim.n('crashed') && G.state !== 'done' ? Math.max(0, Math.min(1, (0.75 - sim.h('ts')) * 1.6)) : 0 }); hud(rdt);
+  R3.draw(cam, G.sky, HILL.lift(fo), { time: G.clock, dt, still, shift: (G.shift = lerp(G.shift || 0, innerWidth > innerHeight * 1.2 && /title|done/.test(document.body.dataset.state) ? 0.42 : 0, 0.08)), shadowR: G.free ? Math.max(24, Math.min(80, G.free.R * 1.5)) : wide ? 36 : 30, hero: [hp[0], hp[1] + 0.3, hp[2], sim.n('crashed') ? (G.state === 'title' ? 0.5 : 0.93) : 0], cut: !sim.n('crashed') ? 0 : G.free && G.state === 'done' ? 0.5 : 1, blur: calm ? 0 : G.blur, flash: calm ? G.flash * 0.3 : G.flash, slow: sim.n('crashed') && G.state !== 'done' ? Math.max(0, Math.min(1, (0.75 - sim.h('ts')) * 1.6)) : 0 }); hud(rdt);
 }
 let last = 0;
 function loop(now) {
