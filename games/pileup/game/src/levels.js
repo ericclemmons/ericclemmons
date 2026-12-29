@@ -2,7 +2,7 @@
 // scene, seed, traffic mix, sky, damage needed for 1, 2 and 3 stars, what is different here
 const K = 1000, LEVELS = [
   [0, 2332, 1, 0, 550 * K, 850 * K, 1050 * K, 'Light traffic'], [2, 2238, 1, 2, 550 * K, 800 * K, 975 * K, 'Light traffic'], [1, 3074, 1, 1, 650 * K, 1050 * K, 1350 * K, 'Mind the gap'],
-  [0, 4291, 0, 0, 800 * K, 1050 * K, 1250 * K, 'Morning commute'], [2, 5148, 0, 1, 800 * K, 1250 * K, 1600 * K, 'Full lanes'], [1, 6066, 0, 2, 800 * K, 1200 * K, 1800 * K, 'Full lanes'],
+  [0, 4291, 0, 0, 800 * K, 1075 * K, 1400 * K, 'Morning commute'], [2, 5148, 0, 1, 800 * K, 1250 * K, 1600 * K, 'Full lanes'], [1, 6066, 0, 2, 800 * K, 1200 * K, 1800 * K, 'Full lanes'],
   [0, 7029, 3, 0, 750 * K, 925 * K, 1100 * K, 'Bus day'], [2, 9127, 3, 1, 650 * K, 1075 * K, 1350 * K, 'Bus day'], [1, 9272, 4, 2, 1300 * K, 1850 * K, 2400 * K, 'Truck route'],
   [0, 10291, 4, 0, 1100 * K, 1450 * K, 2150 * K, 'Truck route'], [2, 11151, 4, 1, 900 * K, 1400 * K, 1700 * K, 'Truck route'], [1, 12312, 2, 0, 1700 * K, 2400 * K, 4000 * K, 'Tanker convoy'],
   [0, 13230, 2, 1, 2000 * K, 2500 * K, 2900 * K, 'Tanker convoy'], [1, 12201, 2, 2, 1600 * K, 2900 * K, 3900 * K, 'Tanker convoy'], [2, 14227, 2, 0, 1700 * K, 3000 * K, 3350 * K, 'The big one'],

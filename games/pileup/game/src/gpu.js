@@ -32,7 +32,7 @@ const DECALS = 1400, DYN = 640, VIEWS = 128, BURSTS = 48, MOTES = 131072, MOTE =
 const R3 = {
   tier: 4, res: 5, props: [], seen: 0, L8: new Float32Array(32),
   async init(canvas) {
-    const why = 'This game needs WebGPU: iOS or macOS 26 with Safari, or a current Chrome or Edge.'; if (!navigator.gpu) throw new Error(why);
+    const why = 'it needs WebGPU. Use iOS or macOS 26 with Safari, or a current Chrome or Edge.'; if (!navigator.gpu) throw new Error(why);
     const ad = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' }); if (!ad) throw new Error(why);
     const want = ['rg11b10ufloat-renderable', 'timestamp-query'].filter(f => ad.features.has(f)), dev = this.dev = await ad.requestDevice({ requiredFeatures: want });
     dev.lost.then(i => { if (i.reason !== 'destroyed') { $('oops').textContent = 'The graphics card reset. Reload to carry on.'; $('oops').hidden = false; } }); dev.onuncapturederror = e => { (this.errors ||= []).push(e.error.message); if (this.errors.length < 9) console.error('WebGPU:', e.error.message); };

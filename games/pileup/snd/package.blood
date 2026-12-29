@@ -1,0 +1,10 @@
+/// Pileup's sound effects, made from Blood's `audio` package and compiled to their own wasm. The page renders them once, at load.
+Package {
+    name: "sounds"
+    version: "0.1.0"
+    src: "."
+    entry: "sounds.root"
+    caps: []
+    ffi: Ffi { symbols: ["pl_*"] }
+    deps: [Dep { name: "audio", source: .Blood }, Dep { name: "audio.sfx", source: .Blood }]
+}

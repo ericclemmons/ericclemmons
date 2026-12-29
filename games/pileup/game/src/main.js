@@ -87,7 +87,7 @@ function onEvents(play) {
     else if (!play) continue;
     else if (e.t === EV.MONEY) { const q = e.b && G.pops[G.pops.length - 1]; if (q && q.town && q.t < 0.5) { q.town += e.a; q.el.textContent = '+' + money(q.town); q.el.className = 'town' + (q.town > 38000 ? ' xl' : q.town > 13000 ? ' l' : ''); q.t = Math.min(q.t, 0.2); } else if (e.a >= (e.b ? 1500 : 4000)) pop(e.p, '+' + money(e.a), (e.a > 38000 ? 'xl' : e.a > 13000 ? 'l' : '') + (e.b ? ' town' : ''), e.b ? e.a : 0); }
     else if (e.t === EV.TOKEN) { snd.token(e.a); if (!e.a) G.cash += 25000; pop(e.p, e.a ? (BLOOD ? '×2 blood' : '×2 damage') : '+' + money(25000), 'tok'); }
-    else if (e.t === EV.CRASH) { { const h = sim.hero(); shower(h.p, 16, false, [h.v[0] * 0.5, 0, h.v[2] * 0.5]); } G.flash = 0.5; G.shake = 0.9; G.crashT = G.t; input.level(); snd.burst('bandpass', 2400, 300, 0.7, 0.7); snd.burst('highpass', 3800, 8000, 0.8, 0.3); if (navigator.vibrate) navigator.vibrate(120); input.look = true; hint(''); }
+    else if (e.t === EV.CRASH) { { const h = sim.hero(); shower(h.p, 16, false, [h.v[0] * 0.5, 0, h.v[2] * 0.5]); } G.flash = 0.5; G.shake = 0.9; G.crashT = G.t; input.level(); snd.crash(); if (navigator.vibrate) navigator.vibrate(120); input.look = true; hint(''); }
     else if (e.t === EV.READY) { snd.ready(); G.calmT = 2.6; if (navigator.vibrate) navigator.vibrate([40, 50, 40]); if (store.get('blasts') < 4) hint(input.coarse ? 'Hold, drag to aim, let go' : 'Hold an arrow to aim, press Space'); }
     else if (e.t === EV.BREAKER) { store.set('blasts', store.get('blasts') + 1); G.wide = 1.6; G.free = null; hint(''); }
     else if (e.t === EV.LAND) { G.shake = Math.min(0.6, e.a * 0.12); snd.hit(Math.min(9, e.a * 1.6), 1); }
@@ -207,7 +207,7 @@ function pace(ms) {
 }
 // The accelerator is a finger on the screen. Say so while the car is standing still, then teach steering and slowing down once.
 function pedal(gas, rdt) {
-  const v = sim.hero().spd; if (G.gas && !gas && v > 18) snd.burst('bandpass', 2100, 1200, 0.45, 0.1, 1, 3); G.gas = gas;
+  const v = sim.hero().spd; if (G.gas && !gas && v > 18) snd.play('valve', 0.35); G.gas = gas;
   if (!gas && v < 2) { G.idle += rdt; if (G.idle > 0.25 && !G.nag) { G.nag = 1; hint(input.coarse ? 'Hold the screen to drive' : 'Hold the up arrow to drive'); clearTimeout(G.ht); } return; }
   G.idle = 0; if (gas && G.nag === 1) { G.nag = 2; hint(''); } if (gas) G.held = (G.held || 0) + rdt;
   if (gas && !G.taught && G.held > 0.5 && input.blocked && !input.told) { G.taught = input.told = 1; hint('Pull sideways to steer. To use tilt, open Pause.'); }
@@ -252,5 +252,5 @@ async function boot() {
   $('how').textContent = input.coarse ? HOW : 'Hold the up arrow to drive, let go to slow down. Left and right steer. Space blows up your car.'; $('tilt').hidden = !input.coarse; addEventListener('visibilitychange', () => { if (document.hidden) pause(true); });
   if (window.claude && window.claude.use) window.claude.use('permissions').then(p => { input.perms = p; }).catch(() => {});
   if (document.fonts) { try { await Promise.race([Promise.all(['italic 900 40px Archivo', '900 40px Overpass', '40px Pacifico', '40px "Bebas Neue"', '40px Righteous', '40px "Abril Fatface"'].map(f => document.fonts.load(f))), new Promise(r => setTimeout(r, 1500))]); } catch { /* fallback face */ } }
-  demo(); go$.disabled = false; document.body.dataset.ready = 1; ladder(); if (!window.PILEUP_TEST) requestAnimationFrame(t => { last = t; requestAnimationFrame(loop); });
+  demo(); go$.disabled = false; document.body.dataset.ready = 1; ladder(); snd.cook(SOUND_B64).catch(() => {}); if (!window.PILEUP_TEST) requestAnimationFrame(t => { last = t; requestAnimationFrame(loop); });
 }
