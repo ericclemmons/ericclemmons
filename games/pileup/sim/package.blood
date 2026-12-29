@@ -6,4 +6,5 @@ Package {
     entry: "pile.root"
     caps: []
     ffi: Ffi { symbols: ["pl_*"] }
+    deps: [Dep { name: "math", source: .Blood }, Dep { name: "abi", source: .Blood }, Dep { name: "noise", source: .Blood }]
 }

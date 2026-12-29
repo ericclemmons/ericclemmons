@@ -77,7 +77,7 @@ function onEvents(play) {
       if (s) { snd.boom(e.a, s); let d = 30; for (const c of R3.parked || []) d = Math.min(d, Math.hypot(c.x - e.p[0], c.z - e.p[2])); if (d < 24) snd.alarm(1 - d / 34); } G.shake = Math.max(G.shake, Math.min(1.5, 0.5 * e.a) * near); G.flash = Math.max(G.flash, Math.min(1, e.a * 0.4) * near); if (e.p[1] < 4) R3.decal(e.p[0], 0.05, e.p[2], 3.2 * Math.sqrt(e.a) + 1, 1, 0, 0.42, 1); spill(e.p, e.a);
       if (!G.hot || e.a >= G.hot.a * 0.9 || G.t - G.hot.t > 1.2) G.hot = { p: e.p, a: e.a, t: G.t };
       if (play) { if (e.b >= 3) call(`Chain ×${e.b}`); if (e.a > 1.5 && navigator.vibrate) navigator.vibrate(60); }
-    } else if (e.t === EV.KNOCK) { const o = AT.posts + e.a * 10; R3.topple(e.a, sim.f[o + 7], sim.f[o + 8]); if (s) snd.hit(4, s); }
+    } else if (e.t === EV.KNOCK) { const o = AT.posts + e.a * LAYOUT.Post.words; R3.topple(e.a, sim.f[o + LAYOUT.Post.dx], sim.f[o + LAYOUT.Post.dz]); if (s) snd.hit(4, s); }
     else if (!play) continue;
     else if (e.t === EV.MONEY) { const q = e.b && G.pops[G.pops.length - 1]; if (q && q.town && q.t < 0.5) { q.town += e.a; q.el.textContent = '+' + money(q.town); q.el.className = 'town' + (q.town > 38000 ? ' xl' : q.town > 13000 ? ' l' : ''); q.t = Math.min(q.t, 0.2); } else if (e.a >= (e.b ? 1500 : 4000)) pop(e.p, '+' + money(e.a), (e.a > 38000 ? 'xl' : e.a > 13000 ? 'l' : '') + (e.b ? ' town' : ''), e.b ? e.a : 0); }
     else if (e.t === EV.TOKEN) { snd.token(e.a); if (!e.a) G.cash += 25000; pop(e.p, e.a ? (BLOOD ? '×2 blood' : '×2 damage') : '+' + money(25000), 'tok'); }
@@ -136,9 +136,9 @@ function moveCam(kind, a, b) {
 function skids() {
   const f = sim.f, u = sim.u; let burning = 0;
   for (let i = 0; i < MAXB; i++) {
-    const o = AT.bodies + i * BODY; if (u[o + 30] !== 2) continue; if (f[o + 36] >= 0 || f[o + 53] > 0) burning++; if (u[o + 29] === 10) continue; const x = f[o], y = f[o + 1], z = f[o + 2], v = Math.hypot(f[o + 7], f[o + 9]), dk = sim.h('deckH') && y > 7.5 ? sim.h('deckH') : 0, lx = G.marks[i * 2], lz = G.marks[i * 2 + 1], dx = x - lx, dz = z - lz, L = Math.hypot(dx, dz);
-    if (v < 4 || y - dk > f[o + 14] + 0.4 || L > 6) { G.marks[i * 2] = x; G.marks[i * 2 + 1] = z; continue; } if (L < 0.8) continue;
-    const w = f[o + 13] * 0.8, nx = -dz / L * w, nz = dx / L * w; for (const s of [-1, 1]) R3.decal((x + lx) / 2 + nx * s, dk + 0.045, (z + lz) / 2 + nz * s, BLOOD ? 0.34 : 0.13, dx / 2 * (BLOOD ? 1.12 : 1), dz / 2 * (BLOOD ? 1.12 : 1), BLOOD ? 0.9 : 0.42, BLOOD ? 6 : 0); G.marks[i * 2] = x; G.marks[i * 2 + 1] = z;
+    const o = AT.bodies + i * BODY; if (u[o + BD.mode] !== 2) continue; if (f[o + BD.fuse] >= 0 || f[o + BD.smolder] > 0) burning++; if (u[o + BD.kind] === 10) continue; const x = f[o], y = f[o + 1], z = f[o + 2], v = Math.hypot(f[o + BD.v], f[o + BD.v + 2]), dk = sim.h('deckH') && y > 7.5 ? sim.h('deckH') : 0, lx = G.marks[i * 2], lz = G.marks[i * 2 + 1], dx = x - lx, dz = z - lz, L = Math.hypot(dx, dz);
+    if (v < 4 || y - dk > f[o + BD.h + 1] + 0.4 || L > 6) { G.marks[i * 2] = x; G.marks[i * 2 + 1] = z; continue; } if (L < 0.8) continue;
+    const w = f[o + BD.h] * 0.8, nx = -dz / L * w, nz = dx / L * w; for (const s of [-1, 1]) R3.decal((x + lx) / 2 + nx * s, dk + 0.045, (z + lz) / 2 + nz * s, BLOOD ? 0.34 : 0.13, dx / 2 * (BLOOD ? 1.12 : 1), dz / 2 * (BLOOD ? 1.12 : 1), BLOOD ? 0.9 : 0.42, BLOOD ? 6 : 0); G.marks[i * 2] = x; G.marks[i * 2 + 1] = z;
   } return burning;
 }
 
@@ -146,9 +146,9 @@ function skids() {
 function reach() {
   const f = sim.f, u = sim.u, H = AT.bodies, out = [];
   for (let i = 1; i < MAXB; i++) {
-    const o = H + i * BODY; if (!u[o + 30] || u[o + 37] || u[o + 29] === 10) continue;
-    const l = Math.max(0.5, Math.hypot(f[o] - f[H], f[o + 1] - f[H + 1], f[o + 2] - f[H + 2])), R = 15 + f[o + 15] * 0.6; if (l > R) continue;
-    const k = 1 - l / R; out.push({ p: [f[o], f[o + 1], f[o + 2]], r: Math.min(2.6, 0.9 + f[o + 15] * 0.35), hit: f[o + 36] >= 0 || f[o + 35] <= 26.6 * k * k });
+    const o = H + i * BODY; if (!u[o + BD.mode] || u[o + BD.boom] || u[o + BD.kind] === 10) continue;
+    const l = Math.max(0.5, Math.hypot(f[o] - f[H], f[o + 1] - f[H + 1], f[o + 2] - f[H + 2])), R = 15 + f[o + BD.h + 2] * 0.6; if (l > R) continue;
+    const k = 1 - l / R; out.push({ p: [f[o], f[o + 1], f[o + 2]], r: Math.min(2.6, 0.9 + f[o + BD.h + 2] * 0.35), hit: f[o + BD.fuse] >= 0 || f[o + BD.hp] <= 26.6 * k * k });
   }
   return out;
 }
@@ -209,12 +209,12 @@ function step(rdt) {
   else if (G.state === 'fly') { hold = 4; if (G.t > 3.3) go(); }
   else if (G.state === 'run') { steer = input.steer; push = input.push; hold = input.aim && !input.blast ? 8 : 0; if (crashed) { const D = G.cam.dir, l = Math.hypot(D[0], D[2]) || 1, fx = D[0] / l, fz = D[2] / l, x = -fz * steer + fx * push, z = fx * steer + fz * push; steer = x; push = -z; G.nudge = Math.hypot(x, z) > 0.12 ? [x, z] : null; } if (input.blast) { hold = 2; input.aim = null; } if (sim.n('ready') && G.calmT > 0) { hold |= 1; G.calmT -= rdt; } } input.blast = false;
   if (G.state === 'title' || input.gas) hold |= 32; const gas = input.gas; if (G.state === 'run' && !crashed) pedal(gas, rdt); sim.tick(rdt, steer, push, hold); onEvents(G.state !== 'title'); const h = sim.hero(); if (!crashed && sim.n('crashed')) crowd.shock(h.p, 1, true); crowd.update(Math.min(0.05, rdt * (G.frozen ? 0 : sim.h('ts'))), h, sim.n('crashed')); const burning = skids(), cam = camera(rdt);
-  { let v = 0; if (G.state === 'run' && sim.units().inbound) for (let i = 1; i < MAXB; i++) { const o = AT.bodies + i * BODY; if (sim.f[o + 46] >= 2 && sim.u[o + 30] === 1) v = Math.max(v, 1 - Math.hypot(sim.f[o] - h.p[0], sim.f[o + 2] - h.p[2]) / 170, 0.05); } snd.siren(v); }
+  { let v = 0; if (G.state === 'run' && sim.units().inbound) for (let i = 1; i < MAXB; i++) { const o = AT.bodies + i * BODY; if (sim.f[o + BD.seed] >= 2 && sim.u[o + BD.mode] === 1) v = Math.max(v, 1 - Math.hypot(sim.f[o] - h.p[0], sim.f[o + 2] - h.p[2]) / 170, 0.05); } snd.siren(v); }
   snd.frame(h.spd, G.state === 'run' && !sim.n('crashed'), sim.h('ts'), G.state === 'title' ? 0 : burning, gas); sim.present(cam.flat, cam.dir); R3.settle(rdt * (sim.n('crashed') ? sim.h('ts') : 1));
   const was = G.last || cam.eye, still = G.frozen && Math.hypot(cam.eye[0] - was[0], cam.eye[1] - was[1], cam.eye[2] - was[2]) < 0.004 && G.lastDir && Math.hypot(...cam.dir.map((v, i) => v - G.lastDir[i])) < 0.0004; if (!still) { G.last = cam.eye; G.lastDir = cam.dir; } else { cam.eye = G.last; cam.dir = G.lastDir; } G.still = still;
   const wide = sim.n('crashed') || G.state === 'fly', fo = G.free ? G.free.tgt : sim.n('crashed') ? G.cam.tgt : [cam.flat[0] + cam.dir[0] * 25, sim.h('deckH') && cam.flat[1] > 8 ? 8 : 0, cam.flat[2] + cam.dir[2] * 25];
   const see = G.free || sim.n('crashed') ? (G.free ? G.free.tgt : h.p) : h.p, hp = HILL.lift(see);
-  R3.draw(cam, G.sky, HILL.lift(fo), { time: G.clock, still, shift: (G.shift = lerp(G.shift || 0, innerWidth > innerHeight * 1.2 && /title|done/.test(document.body.dataset.state) ? 0.42 : 0, 0.08)), shadowR: G.free ? Math.max(24, Math.min(80, G.free.R * 1.5)) : wide ? 36 : 30, hero: [hp[0], hp[1] + 0.3, hp[2], sim.n('crashed') ? (G.state === 'title' ? 0.5 : 0.93) : 0], cut: !sim.n('crashed') ? 0 : G.free && G.state === 'done' ? 0.5 : 1, blur: calm ? 0 : G.blur, flash: calm ? G.flash * 0.3 : G.flash, slow: sim.n('crashed') && G.state !== 'done' ? Math.max(0, Math.min(1, (0.75 - sim.h('ts')) * 1.6)) : 0 }); hud(rdt);
+  R3.draw(cam, G.sky, HILL.lift(fo), { time: G.clock, dt: G.frozen ? 0 : rdt * (sim.n('crashed') ? sim.h('ts') : 1), still, shift: (G.shift = lerp(G.shift || 0, innerWidth > innerHeight * 1.2 && /title|done/.test(document.body.dataset.state) ? 0.42 : 0, 0.08)), shadowR: G.free ? Math.max(24, Math.min(80, G.free.R * 1.5)) : wide ? 36 : 30, hero: [hp[0], hp[1] + 0.3, hp[2], sim.n('crashed') ? (G.state === 'title' ? 0.5 : 0.93) : 0], cut: !sim.n('crashed') ? 0 : G.free && G.state === 'done' ? 0.5 : 1, blur: calm ? 0 : G.blur, flash: calm ? G.flash * 0.3 : G.flash, slow: sim.n('crashed') && G.state !== 'done' ? Math.max(0, Math.min(1, (0.75 - sim.h('ts')) * 1.6)) : 0 }); hud(rdt);
 }
 let last = 0;
 function loop(now) {
@@ -224,7 +224,7 @@ function loop(now) {
 const HOW = 'Hold the screen to drive, lift to slow down. Tilt or pull sideways to steer.';
 async function boot() {
   const go$ = $('start'); go$.disabled = true; assets.onstep = f => { go$.textContent = `Loading ${Math.round(f * 100)}%`; };
-  try { if (input.coarse) { R3.tier = 3; R3.res = 4; } if (document.fonts) for (const f of ['italic 900 40px Archivo', '900 40px Overpass', '40px Pacifico', '40px "Bebas Neue"', '40px Righteous', '40px "Abril Fatface"']) document.fonts.load(f).catch(() => {}); await Promise.all([sim.load(WASM_B64), assets.load()]); go$.textContent = 'Building the city'; await new Promise(r => setTimeout(r, 30)); R3.init($('view')); await R3.tiles(); } catch (e) { $('oops').textContent = 'The game could not start: ' + e.message; $('oops').hidden = false; go$.textContent = 'Did not load'; return; }
+  try { if (input.coarse) { R3.tier = 3; R3.res = 4; } if (document.fonts) for (const f of ['italic 900 40px Archivo', '900 40px Overpass', '40px Pacifico', '40px "Bebas Neue"', '40px Righteous', '40px "Abril Fatface"']) document.fonts.load(f).catch(() => {}); await Promise.all([sim.load(WASM_B64), assets.load()]); go$.textContent = 'Building the city'; await new Promise(r => setTimeout(r, 30)); await R3.init($('view')); await R3.tiles(); } catch (e) { $('oops').textContent = 'The game could not start: ' + e.message; $('oops').hidden = false; go$.textContent = 'Did not load'; return; }
   const start = () => { snd.start(); play(saves.frontier()); }, again = () => { snd.start(); play(G.level, true); }; saves.load(); saves.onchange = () => { if (/title/.test(G.state) || document.body.dataset.menu) ladder(); };
   input.init($('view')); input.oncam = moveCam; input.ontap = () => { snd.start(); if (G.state === 'fly' && G.t > 0.4) go(); }; input.ontilt = () => { $('tilt').lastChild.textContent = 'On'; $('tilt').disabled = true; $('tiltHelp').hidden = true; input.blocked = false; $('how').textContent = HOW; if (G.state === 'run' && !sim.n('crashed')) hint('Tilt to steer'); };
   input.onkey = k => { if (k === 'KeyM') $('mute').click(); else if (document.body.dataset.paused) { if (k === 'Escape' || k === 'KeyP') pause(false); } else if (document.body.dataset.menu) { if (k === 'Escape') menu(false); } else if (k === 'Escape' && document.body.dataset.look) look(false); else if ((k === 'Escape' || k === 'KeyP') && G.state === 'run') pause(true); else if (G.state === 'title' && /Enter|Space/.test(k)) start(); else if (G.state === 'fly') go(); else if (document.body.dataset.state === 'done' && /Enter|Space/.test(k)) $('next').click(); else if (k === 'KeyR' && G.state !== 'title') again(); };

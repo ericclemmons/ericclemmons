@@ -1,83 +1,39 @@
-/// Small f32 vector, quaternion and trig kit. No allocation, no host imports.
+/// What the simulation needs on top of Blood's `math` package, which supplies `Vec3` and `Quat`.
 namespace pile
 
-@repr(C) @derive(Copy)
-pub struct V3 { pub x: f32, pub y: f32, pub z: f32 }
+pub const TAU: f32 = 6.2831853
 
-@repr(C) @derive(Copy)
-pub struct Quat { pub x: f32, pub y: f32, pub z: f32, pub w: f32 }
-
-@inline pub fn v3(x: f32, y: f32, z: f32) -> V3 { V3 { x, y, z } }
-@inline pub fn V3.add(a: V3, b: V3) -> V3 { v3(a.x + b.x, a.y + b.y, a.z + b.z) }
-@inline pub fn V3.sub(a: V3, b: V3) -> V3 { v3(a.x - b.x, a.y - b.y, a.z - b.z) }
-@inline pub fn V3.scale(a: V3, s: f32) -> V3 { v3(a.x * s, a.y * s, a.z * s) }
-@inline pub fn V3.dot(a: V3, b: V3) -> f32 { a.x * b.x + a.y * b.y + a.z * b.z }
-@inline pub fn V3.cross(a: V3, b: V3) -> V3 {
-    v3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x)
-}
-@inline pub fn V3.len(a: V3) -> f32 { std.f32.sqrt(a.dot(a)) }
+@inline pub fn v3(x: f32, y: f32, z: f32) -> math.Vec3 { math.Vec3 { x, y, z } }
 /// `a + b * s`
-@inline pub fn V3.mad(a: V3, b: V3, s: f32) -> V3 { v3(a.x + b.x * s, a.y + b.y * s, a.z + b.z * s) }
-
+@inline pub fn mad(a: math.Vec3, b: math.Vec3, s: f32) -> math.Vec3 { v3(a.x + b.x * s, a.y + b.y * s, a.z + b.z * s) }
 @inline pub fn minf(a: f32, b: f32) -> f32 { if a < b { a } else { b } }
 @inline pub fn maxf(a: f32, b: f32) -> f32 { if a > b { a } else { b } }
 @inline pub fn clampf(x: f32, lo: f32, hi: f32) -> f32 { maxf(lo, minf(hi, x)) }
 @inline pub fn absf(x: f32) -> f32 { std.f32.abs(x) }
+@inline pub fn sinf(x: f32) -> f32 { std.f32.sin(x) }
+@inline pub fn cosf(x: f32) -> f32 { std.f32.cos(x) }
 
-const PI: f32 = 3.14159265
-const TAU: f32 = 6.2831853
-
-/// Sine to about 1e-3: fold into [-pi, pi], then a corrected parabola.
-pub fn sinf(x: f32) -> f32 {
-    let turns: f32 = (x / TAU).to_i32().to_f32()
-    let a: f32 = x - turns * TAU
-    if a > PI { a -= TAU }
-    if a < -PI { a += TAU }
-    let y: f32 = 1.27323954 * a - 0.405284735 * a * absf(a)
-    0.225 * (y * absf(y) - y) + y
-}
-@inline pub fn cosf(x: f32) -> f32 { sinf(x + 1.57079633) }
-
-pub fn Quat.yaw(a: f32) -> Quat { Quat { x: 0.0, y: sinf(a * 0.5), z: 0.0, w: cosf(a * 0.5) } }
-pub fn Quat.mul(a: Quat, b: Quat) -> Quat {
-    Quat {
-        x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
-        y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
-        z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
-        w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z,
-    }
-}
-pub fn Quat.unit(q: Quat) -> Quat {
-    let l: f32 = std.f32.sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w)
-    if l < 0.00001 { return Quat { x: 0.0, y: 0.0, z: 0.0, w: 1.0 } }
-    let s: f32 = 1.0 / l
-    Quat { x: q.x * s, y: q.y * s, z: q.z * s, w: q.w * s }
-}
 /// Advance an orientation by world angular velocity `w` over `dt`.
-pub fn Quat.spin(q: Quat, w: V3, dt: f32) -> Quat {
-    let h: f32 = dt * 0.5
-    let d = Quat { x: w.x * h, y: w.y * h, z: w.z * h, w: 0.0 }.mul(q)
-    Quat { x: q.x + d.x, y: q.y + d.y, z: q.z + d.z, w: q.w + d.w }.unit()
-}
-@inline pub fn Quat.ax(q: Quat) -> V3 {
+@inline pub fn turned(q: math.Quat, w: math.Vec3, dt: f32) -> math.Quat { q.integrate(w, dt) }
+/// The body axes of an orientation, straight from its components: this runs for every body on every step.
+@inline pub fn axis_x(q: math.Quat) -> math.Vec3 {
     v3(1.0 - 2.0 * (q.y * q.y + q.z * q.z), 2.0 * (q.x * q.y + q.w * q.z), 2.0 * (q.x * q.z - q.w * q.y))
 }
-@inline pub fn Quat.ay(q: Quat) -> V3 {
+@inline pub fn axis_y(q: math.Quat) -> math.Vec3 {
     v3(2.0 * (q.x * q.y - q.w * q.z), 1.0 - 2.0 * (q.x * q.x + q.z * q.z), 2.0 * (q.y * q.z + q.w * q.x))
 }
-@inline pub fn Quat.az(q: Quat) -> V3 {
+@inline pub fn axis_z(q: math.Quat) -> math.Vec3 {
     v3(2.0 * (q.x * q.z + q.w * q.y), 2.0 * (q.y * q.z - q.w * q.x), 1.0 - 2.0 * (q.x * q.x + q.y * q.y))
 }
 
-test "sine tracks the unit circle" {
-    assert absf(sinf(0.0)) < 0.001
-    assert absf(sinf(1.57079633) - 1.0) < 0.002
-    assert absf(sinf(-1.57079633) + 1.0) < 0.002
-    assert absf(cosf(3.14159265) + 1.0) < 0.002
-    assert absf(sinf(7.0) - 0.6569866) < 0.003
+test "a quarter yaw turns the nose (-z) to -x" {
+    let nose = axis_z(math.Quat.from_rotation_y(1.57079633)).scale(-1.0)
+    assert absf(nose.x + 1.0) < 0.01 && absf(nose.z) < 0.01
 }
 
-test "a quarter yaw turns the nose (-z) to -x" {
-    let nose = Quat.yaw(1.57079633).az().scale(-1.0)
-    assert absf(nose.x + 1.0) < 0.01 && absf(nose.z) < 0.01
+test "the axes agree with the package's own rotation" {
+    let q = math.Quat.from_xyzw(0.2, -0.5, 0.3, 0.7).normalize_or_identity()
+    assert axis_x(q).sub(q.mul_vec3(math.Vec3.X)).length() < 0.00001
+    assert axis_y(q).sub(q.mul_vec3(math.Vec3.Y)).length() < 0.00001
+    assert axis_z(q).sub(q.mul_vec3(math.Vec3.Z)).length() < 0.00001
 }

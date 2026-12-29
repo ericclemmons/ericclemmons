@@ -64,9 +64,9 @@ fn World.drive(mut w: World, dt: f32) {
     }
     b.v = v3(w.vx, b.v.y, -b.spd)
     let pitch: f32 = clampf(b.v.y / maxf(b.spd, 6.0), -0.35, 0.35) * 0.5
-    let yaw = Quat.yaw(-w.vx / maxf(b.spd, 20.0) * 1.1)
-    let roll = Quat { x: 0.0, y: 0.0, z: w.vx * 0.0035, w: 1.0 }
-    b.q = yaw.mul(Quat { x: pitch, y: 0.0, z: 0.0, w: 1.0 }).mul(roll).unit()
+    let yaw = math.Quat.from_rotation_y(-w.vx / maxf(b.spd, 20.0) * 1.1)
+    let roll = math.Quat { x: 0.0, y: 0.0, z: w.vx * 0.0035, w: 1.0 }
+    b.q = yaw.mul(math.Quat { x: pitch, y: 0.0, z: 0.0, w: 1.0 }).mul(roll).normalize_or_identity()
     b.axes()
     w.bodies[0] = b
     for s in 0..w.n_solid.to_u64() {
@@ -84,7 +84,7 @@ fn World.drive(mut w: World, dt: f32) {
 /// After the crash the wreck is on its own: it goes wherever it was thrown until friction or something solid stops it.
 /// Bodywork scraping along at motorway speed sheds the worst of it; a throw is too slow to notice.
 fn World.scrape(mut w: World, dt: f32) {
-    let v: V3 = w.bodies[0].v
+    let v: math.Vec3 = w.bodies[0].v
     let s: f32 = std.f32.sqrt(v.x * v.x + v.z * v.z)
     if s < 20.0 { return }
     let k: f32 = maxf(0.0, 1.0 - 0.014 * (s - 20.0) * (s - 20.0) / s * dt)
@@ -99,7 +99,7 @@ const THROW: f32 = 16.0
 const SIGHT: f32 = 160.0
 
 fn World.traffic(mut w: World, dt: f32) {
-    let hero: V3 = w.bodies[0].p
+    let hero: math.Vec3 = w.bodies[0].p
     let spare: u32 = 0
     for i in 1..MAXB { if w.bodies[i].mode == FREE { spare += 1 } }
     for i in 1..MAXB {
@@ -144,12 +144,12 @@ fn World.traffic(mut w: World, dt: f32) {
         w.bodies[i].brake = if want < b.spd - 0.3 { 1.0 } else { 0.0 }
         w.bodies[i].spd = s
         w.bodies[i].v = fwd.scale(s)
-        w.bodies[i].p = b.p.mad(fwd, s * dt)
+        w.bodies[i].p = mad(b.p, fwd, s * dt)
         if b.mate != NONE {
             let m: u64 = b.mate.to_u64()
             w.bodies[m].v = fwd.scale(s)
             w.bodies[m].spd = s
-            w.bodies[m].p = w.bodies[m].p.mad(fwd, s * dt)
+            w.bodies[m].p = mad(w.bodies[m].p, fwd, s * dt)
         }
         let at: f32 = w.bodies[i].p.dot(fwd)
         if at > maxf(l.s1, minf(hero.dot(fwd) + SIGHT, l.s1 + 60.0)) {
@@ -253,12 +253,12 @@ pub fn World.tick(mut w: World, rdt: f32) {
     w.drift(dt, if w.crashed != 0 && w.hold & 16 == 0 { maxf(dt, rdt * 0.6) } else { dt })
 }
 
-fn tint(c: u32) -> V3 {
+fn tint(c: u32) -> math.Vec3 {
     v3(((c >> 16) & 255).to_f32() / 255.0, ((c >> 8) & 255).to_f32() / 255.0, (c & 255).to_f32() / 255.0)
 }
 
 /// Fill the instance and sprite buffers for a camera at `eye` looking along `dir`.
-pub fn World.present(mut w: World, eye: V3, dir: V3) {
+pub fn World.present(mut w: World, eye: math.Vec3, dir: math.Vec3) {
     let n: u64 = 0
     for k in 0..KINDS {
         w.kstart[k] = n.to_u32()
@@ -284,7 +284,7 @@ pub fn World.present(mut w: World, eye: V3, dir: V3) {
             let h: Chunk = w.chunks[i]
             let fade: f32 = minf(1.0, h.life)
             w.chunks_out[c] = Inst {
-                p: h.p, burnt: h.burnt, q: h.q, dent: Quat { x: h.s.x * fade, y: h.s.y * fade, z: h.s.z * fade, w: 0.0 }
+                p: h.p, burnt: h.burnt, q: h.q, dent: math.Quat { x: h.s.x * fade, y: h.s.y * fade, z: h.s.z * fade, w: 0.0 }
                 rgb: tint(h.paint), seed: 0.5, glow: 0.0, brake: 0.0, boom: 0.0, live: 0.0
             }
             c += 1
@@ -341,11 +341,22 @@ pub fn present(mut ws: [World], ex: f32, ey: f32, ez: f32, dx: f32, dy: f32, dz:
     ws[0].present(v3(ex, ey, ez), v3(dx, dy, dz))
 }
 
+/// The 64-cube of random bytes behind every rust patch, crack and flame (`vn` in wgsl/common.wgsl): 262,144 of them.
+@export("pl_noise")
+pub fn lattice(mut out: [u8]) {
+    let field = noise.Noise { seed: 1967 }
+    for i in 0u64..out.len() {
+        out[i] = (field.hash((i & 63).to_i32(), ((i >> 6) & 63).to_i32(), ((i >> 12) & 63).to_i32(), 0) >> 24).to_u8()
+    }
+}
+
 /// Keeps every export reachable from the build entry.
 @export("pl_root")
 pub fn root(mut ws: [World]) -> u32 {
     init(mut ws, 1, 0)
     step(mut ws, 0.016, 0.0, 0.0, 0)
     present(mut ws, 0.0, 0.0, 0.0, 0.0, 0.0, -1.0)
+    let speck: Vec<u8> = [0u8]
+    lattice(mut speck[..])
     size()
 }

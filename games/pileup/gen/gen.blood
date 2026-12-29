@@ -1,0 +1,49 @@
+/// Prints everything the page and the simulation share: struct layouts as WGSL, and the noise helpers of Blood's `shader` package.
+namespace gen
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let inst: Option<pile.Inst> = Option.None
+    let sprite: Option<pile.Sprite> = Option.None
+    let body: Option<pile.Body> = Option.None
+    let solid: Option<pile.Solid> = Option.None
+    let token: Option<pile.Token> = Option.None
+    let event: Option<pile.Event> = Option.None
+    let light: Option<pile.Light> = Option.None
+    let ramp: Option<pile.Ramp> = Option.None
+    let post: Option<pile.Post> = Option.None
+    let bld: Option<pile.Bld> = Option.None
+    let scar: Option<pile.Scar> = Option.None
+    let lane: Option<pile.Lane> = Option.None
+    let contact: Option<pile.Contact> = Option.None
+    let part: Option<pile.Part> = Option.None
+    let chunk: Option<pile.Chunk> = Option.None
+    let world: Option<pile.World> = Option.None
+    let view: Option<pile.View> = Option.None
+    let model: Option<pile.Model> = Option.None
+    let mote: Option<pile.Mote> = Option.None
+    let burst: Option<pile.Burst> = Option.None
+    std.sys.Stdio.write_out("// Made by gen/. Do not edit: change the structs in sim/ and run build.sh.\n// ==== gpu\n")?
+    std.sys.Stdio.write_out(abi.Wgsl.wgsl_decl(view))?
+    std.sys.Stdio.write_out(abi.Wgsl.wgsl_decl(model))?
+    std.sys.Stdio.write_out(abi.Wgsl.wgsl_decl(mote))?
+    std.sys.Stdio.write_out(abi.Wgsl.wgsl_decl(burst))?
+    std.sys.Stdio.write_out("// ==== world\n")?
+    std.sys.Stdio.write_out(abi.Wgsl.wgsl_decl(inst))?
+    std.sys.Stdio.write_out(abi.Wgsl.wgsl_decl(sprite))?
+    std.sys.Stdio.write_out(abi.Wgsl.wgsl_decl(body))?
+    std.sys.Stdio.write_out(abi.Wgsl.wgsl_decl(solid))?
+    std.sys.Stdio.write_out(abi.Wgsl.wgsl_decl(token))?
+    std.sys.Stdio.write_out(abi.Wgsl.wgsl_decl(event))?
+    std.sys.Stdio.write_out(abi.Wgsl.wgsl_decl(light))?
+    std.sys.Stdio.write_out(abi.Wgsl.wgsl_decl(ramp))?
+    std.sys.Stdio.write_out(abi.Wgsl.wgsl_decl(post))?
+    std.sys.Stdio.write_out(abi.Wgsl.wgsl_decl(bld))?
+    std.sys.Stdio.write_out(abi.Wgsl.wgsl_decl(scar))?
+    std.sys.Stdio.write_out(abi.Wgsl.wgsl_decl(lane))?
+    std.sys.Stdio.write_out(abi.Wgsl.wgsl_decl(contact))?
+    std.sys.Stdio.write_out(abi.Wgsl.wgsl_decl(part))?
+    std.sys.Stdio.write_out(abi.Wgsl.wgsl_decl(chunk))?
+    std.sys.Stdio.write_out(abi.Wgsl.wgsl_decl(world))?
+    std.sys.Stdio.write_out("// ==== shader\n")?
+    std.sys.Stdio.write_out(shader.WGSL_PRELUDE)?
+}

@@ -40,7 +40,7 @@ fn World.colour(mut w: World, i: u64) {
 pub fn World.enter(mut w: World, lane: u64, s: f32, kind: u32, mode: u32) -> f32 {
     let l: Lane = w.lanes[lane]
     let yaw: f32 = 0.0
-    if l.axis == 0 { yaw = if l.dir > 0.0 { -1.57079633 } else { 1.57079633 } } else if l.dir > 0.0 { yaw = PI }
+    if l.axis == 0 { yaw = if l.dir > 0.0 { -1.57079633 } else { 1.57079633 } } else if l.dir > 0.0 { yaw = std.f32.PI }
     let h = spec(kind).h
     let at: f32 = (s - h.z) * l.dir
     let p = if l.axis == 0 { v3(at, h.y + 0.01, l.c) } else { v3(l.c, h.y + 0.01, at) }
@@ -86,7 +86,7 @@ fn World.fill(mut w: World, lane: u64, from: f32, to: f32, gap: f32, mode: u32) 
     }
 }
 
-fn World.wall(mut w: World, c: V3, h: V3, kind: u32) {
+fn World.wall(mut w: World, c: math.Vec3, h: math.Vec3, kind: u32) {
     if w.n_solid.to_u64() >= MAXS { return }
     w.solids[w.n_solid.to_u64()] = Solid { c, h, kind, pad: 0 }
     w.n_solid += 1

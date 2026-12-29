@@ -1,0 +1,2 @@
+/// Pileup's Blood code: `sim` ships as wasm, `gen` runs at build time.
+Workspace { members: ["sim", "gen"] }

@@ -1,0 +1,69 @@
+/// What the renderer hands the GPU. The shaders use these structs as they are: gen/ prints them as WGSL with
+/// `@derive(abi.Wgsl)`, and game/pack.mjs reads the byte offsets from the same text for the JavaScript side.
+namespace pile
+
+/// Everything a pass needs to know about the camera, the light and the moment. One 256-byte aligned slot per view.
+@repr(C) @derive(Copy, abi.Wgsl)
+pub struct View {
+    /// World to clip, near and far shadow lookups, clip to world (no jitter), and last frame's world to clip.
+    pub vp: [simd<f32, 4>; 4], pub sn: [simd<f32, 4>; 4], pub sf: [simd<f32, 4>; 4]
+    pub inv: [simd<f32, 4>; 4], pub prev: [simd<f32, 4>; 4]
+    /// xyz + one spare each: eye + upside down, sun + time, sunlight + night, right + fog, up + capturing, forward + wet.
+    pub eye: simd<f32, 4>, pub sun: simd<f32, 4>, pub sun_c: simd<f32, 4>
+    pub cs: simd<f32, 4>, pub cu: simd<f32, 4>, pub cf: simd<f32, 4>
+    /// Half-angle tangents, lens shift, height below which nothing is drawn.
+    pub tan: simd<f32, 4>
+    /// The hills: starts, inverse lengths and heights of four ramps, then the two side slopes.
+    pub ha: simd<f32, 4>, pub hb: simd<f32, 4>, pub hc: simd<f32, 4>, pub hx: simd<f32, 4>, pub hk: simd<f32, 4>
+    /// The player's car, and how hard to keep it in view.
+    pub hero: simd<f32, 4>
+    /// Drawing size and output size.
+    pub res: simd<f32, 4>
+    /// Blood mode, mirror ready, dither step, soft shadows.
+    pub opt: simd<f32, 4>
+    /// Ground colour + sun disc; grade + exposure.
+    pub gnd: simd<f32, 4>, pub grade: simd<f32, 4>
+    /// Sky turn, ambient, how far the screen goes above white, light shafts.
+    pub sky: simd<f32, 4>
+    /// Speed blur, flash, slow motion, aspect.
+    pub fx: simd<f32, 4>
+    /// Sub-pixel shift, held still, most history to keep.
+    pub jit: simd<f32, 4>
+    /// The player's car this frame, and how far it moved + history kernel.
+    pub box_at: simd<f32, 4>, pub box_by: simd<f32, 4>
+    /// Counts of scars and blood pools, soft particles, near plane.
+    pub num: simd<f32, 4>
+    /// Particle step: seconds, live-list size, emitters, random offset.
+    pub step: simd<f32, 4>
+    pub lamp: [simd<f32, 4>; 8]
+    pub scar: [simd<f32, 4>; 12], pub heat: [simd<f32, 4>; 3]
+    pub pool: [simd<f32, 4>; 12]
+}
+
+/// One vehicle body style: how it is drawn, its half size, and where people sit in it.
+@repr(C) @derive(Copy, abi.Wgsl)
+pub struct Model {
+    /// 0 prop, 1 vehicle, 2 debris, 3 pickup; and the vehicle kind, or -1.
+    pub mode: i32, pub kind: i32, pub pad0: u32, pub pad1: u32
+    pub h: simd<f32, 4>, pub cab: simd<f32, 4>, pub cab2: simd<f32, 4>
+}
+
+/// A particle that lives entirely on the GPU: sparks, embers, glass, soot, drops.
+@repr(C) @derive(Copy, abi.Wgsl)
+pub struct Mote {
+    pub at: simd<f32, 4>
+    pub vel: simd<f32, 4>
+    /// Kind, age, lifespan, size.
+    pub info: simd<f32, 4>
+}
+
+/// A burst of motes asked for this frame.
+@repr(C) @derive(Copy, abi.Wgsl)
+pub struct Burst {
+    /// Where + radius; push + spread; first slot, how many, kind, seed.
+    pub at: simd<f32, 4>
+    pub vel: simd<f32, 4>
+    pub first: u32, pub count: u32, pub kind: u32, pub seed: u32
+    /// Size, lifespan, brightness, height of the floor beneath.
+    pub look: simd<f32, 4>
+}
