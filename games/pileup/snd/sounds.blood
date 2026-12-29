@@ -1,0 +1,125 @@
+/// Every one-shot sound in the game: nothing is recorded, all of it is struck, dropped or blown in code.
+/// `game/src/audio.js` keeps the list of what to render and how long each one is.
+namespace sounds
+
+priv const MS: u64 = 1_000_000
+
+/// A steady 0 to 1 pseudo-random number for choice `i` of this take.
+@overflow(wrap)
+priv fn pick(seed: u32, i: u32) -> f64 {
+    let x = seed * 2654435761u32 + i * 1597334677u32 + 7u32
+    x = (x ^ (x >> 15)) * 2246822519u32
+    x = (x ^ (x >> 13)) * 3266489917u32
+    (x ^ (x >> 16)).to_f64() / 4294967296.0
+}
+
+/// A sheet of metal folding: a low panel, a stack of bright strikes, and the scrape that follows.
+priv fn crunch(mut tr: audio.sfx.Track, seed: u32, at: u64, weight: f64, gain: f64) {
+    let base = 96.0 + 70.0 * pick(seed, 1) - 30.0 * weight
+    tr.tap(at, base * 1.6, 0.35, 150.0 + 170.0 * weight, 0.8, 0.0, gain * 1.1)
+    tr.strike(at, audio.sfx.ModalMaterial.Wood, base * 1.9, 190.0, 0.8, 0.0, gain * 0.9)
+    for i in 0u32..(4.0 + 7.0 * weight).to_u32() {
+        let late = pick(seed, 10 + i)
+        let when = at + (late * late * (70.0 + 170.0 * weight)).to_u64() * MS
+        let pitch = 210.0 + 1500.0 * pick(seed, 40 + i) * pick(seed, 41 + i)
+        tr.strike(when, audio.sfx.ModalMaterial.Metal, pitch, 90.0 + 260.0 * pick(seed, 70 + i), 0.85, (pick(seed, 100 + i) * 1.2 - 0.6).to_f32(), gain * (2.4 - 1.5 * late))
+    }
+    tr.brush(at, 120.0 + 90.0 * weight, 1700.0, 0.0, gain * 1.5)
+    tr.friction(at + 40 * MS, 240.0 + 320.0 * weight, 700.0, 3200.0, -0.3, 0.3, gain * 0.55)
+}
+
+/// Windows coming down: a few dozen small glass strikes, thinning out.
+priv fn glass(mut tr: audio.sfx.Track, seed: u32, at: u64, count: u32, span_ms: f64, gain: f64) {
+    for i in 0u32..count {
+        let late = pick(seed, 200 + i)
+        let when = at + (late * late * span_ms).to_u64() * MS
+        tr.strike(when, audio.sfx.ModalMaterial.Glass, 1900.0 + 4200.0 * pick(seed, 300 + i), 40.0 + 150.0 * pick(seed, 400 + i), 0.9, (pick(seed, 500 + i) * 1.6 - 0.8).to_f32(), gain * (1.0 - 0.75 * late) * (0.35 + 0.65 * pick(seed, 600 + i)))
+    }
+}
+
+/// The big one: a trailer drum for the chest, a roar that closes down, and bits of car landing afterwards, in a street-sized room.
+priv fn boom(mut tr: audio.sfx.Track, seed: u32) {
+    let n = tr.frames()
+    let drum = audio.CinemaDrum.new()
+    let free = audio.SubPhaseLock {}
+    drum.trigger((34.0 + 9.0 * pick(seed, 1)).to_f32(), 1.0, 1500.0, 0.9, 0.75, 0.5, seed.to_u64() + 11, free)
+    let hall = audio.HouseholderFdnReverb.new(1.9, 14.0, 0.62)
+    let tape = audio.TapeSaturator.new()
+    let low: f64 = 0.0
+    let body: f64 = 0.0
+    let sr: f64 = 48000.0
+    for i in 0u64..n {
+        let t = i.to_f64() / sr
+        // Two poles of low-pass over white noise, closing from a crack to a rumble.
+        let cut = 90.0 + 5200.0 * std.f64.exp(-t * 7.5) + 420.0 * std.f64.exp(-t * 1.5)
+        let k = 1.0 - std.f64.exp(-std.f64.TAU * cut / sr)
+        let env = std.num.min(t / 0.002, 1.0) * (std.f64.exp(-t * 3.4) + 0.28 * std.f64.exp(-t * 1.1))
+        let hiss = tr.white_noise()
+        low = low + k * (hiss - low)
+        body = body + k * (low - body)
+        let roar = body * env * (3.4 + 9.0 * std.num.min(t * 2.0, 1.0))
+        let (dl, dr, sl, sr_) = drum.step(false)
+        let (wl, wr) = hall.step(sl + (roar * 0.3).to_f32(), sr_ + (roar * 0.3).to_f32(), false)
+        let (l, r) = tape.step(dl * 0.9 + roar.to_f32() + wl * 0.55, dr * 0.9 + roar.to_f32() + wr * 0.55, 0.45, 0.5)
+        tr.samples[i * 2] = tr.samples[i * 2] + l * 0.5
+        tr.samples[i * 2 + 1] = tr.samples[i * 2 + 1] + r * 0.5
+    }
+    crunch(mut tr, seed + 50, 18 * MS, 1.0, 0.16)
+    glass(mut tr, seed, 90 * MS, 34, 1300.0, 0.4)
+    for i in 0u32..5u32 {
+        tr.strike((420.0 + 900.0 * pick(seed, 700 + i)).to_u64() * MS, audio.sfx.ModalMaterial.Metal, 160.0 + 520.0 * pick(seed, 710 + i), 260.0, 0.6, (pick(seed, 720 + i) * 1.4 - 0.7).to_f32(), 0.3)
+    }
+}
+
+/// Blood mode: a thump, a splash, and the spatter coming down after it.
+priv fn splat(mut tr: audio.sfx.Track, seed: u32) {
+    tr.tap(0, 125.0, 0.3, 380.0, 0.3, 0.0, 0.8)
+    tr.strike(0, audio.sfx.ModalMaterial.Felt, 150.0, 260.0, 0.3, 0.0, 0.8)
+    tr.sweep(0, 300.0, 2600.0, 260.0, 0.9, -0.2, 0.2, 1.1)
+    tr.sweep(30 * MS, 220.0, 420.0, 1500.0, 3.5, 0.3, -0.3, 0.8)
+    for i in 0u32..16u32 {
+        let late = pick(seed, i)
+        tr.tap((130.0 + 900.0 * late).to_u64() * MS, 380.0 + 900.0 * pick(seed, 20 + i), 1.9, 46.0, 0.15, (pick(seed, 40 + i) * 1.6 - 0.8).to_f32(), 0.13 * (1.2 - late))
+    }
+}
+
+/// Renders cue `kind`, take `seed`, as interleaved stereo at 48 kHz, filling `out`.
+@export("pl_sound")
+pub fn sound(kind: u32, seed: u32, mut out: [f32]) {
+    let tr = audio.sfx.Track.new(out.len() / 2 * 1_000_000_000 / 48_000, 48_000)
+    tr.rng = 0x9E37_79B9_7F4A_7C15u64 ^ seed.to_u64().wrapping_mul(0xD1B5_4A32_D192_ED03u64)
+    if kind == 0 { boom(mut tr, seed) }
+    if kind == 1 { crunch(mut tr, seed, 0, 0.15, 0.34) }
+    if kind == 2 {
+        crunch(mut tr, seed, 0, 0.9, 0.42)
+        glass(mut tr, seed, 30 * MS, 22, 620.0, 0.9)
+    }
+    if kind == 3 { splat(mut tr, seed) }
+    if kind == 4 { tr.cha_ching(0, 2.4) }
+    if kind == 5 {
+        tr.add_harmonic_tick(0.0, audio.sfx.HARMONIC_D5, 0.0, -8.0)
+        tr.add_harmonic_tick(0.09, audio.sfx.HARMONIC_A5, 0.0, -7.0)
+        tr.add_harmonic_tick(0.18, audio.sfx.HARMONIC_D6, 0.0, -6.0)
+    }
+    if kind == 6 { for i in 0u32..3u32 { tr.lock_hit(i.to_u64() * 70 * MS, audio.sfx.harmonic_tick_hz(4 + i.to_u64() * 2), 0.0, audio.sfx.FoleyLevel.Hero) } }
+    if kind == 7 {
+        for i in 0u32..=std.num.min(seed, 3u32) { tr.add_harmonic_tick(0.12 * i.to_f64(), audio.sfx.harmonic_tick_hz(i.to_u64() * 2), 0.0, -7.0) }
+        tr.add_cinema_impact(0.0, 1.0, -9.0)
+    }
+    if kind == 9 { tr.whoosh(0, 420.0, 2400.0, 900.0, 0.0, 0.0, audio.sfx.FoleyLevel.Hero) }
+    if kind == 8 { tr.ticker_tick(0, 1.0, 1.0) }
+    let n = std.num.min(out.len(), tr.samples.len())
+    for i in 0u64..n {
+        // The last 20 ms fade, so nothing clicks when a sound is cut to length.
+        let left = (n - i).to_f64() / 1920.0
+        let v = tr.samples[i].to_f64() * std.num.min(left, 1.0)
+        out[i] = std.num.max(-1.0, std.num.min(1.0, v)).to_f32()
+    }
+}
+
+/// Keeps the export reachable from the build entry.
+@export("pl_root")
+pub fn root(mut out: [f32]) -> u32 {
+    sound(0, 1, mut out)
+    1
+}

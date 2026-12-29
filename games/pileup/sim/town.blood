@@ -23,11 +23,11 @@ pub fn World.grade(w: World, z: f32) -> f32 {
     s
 }
 /// Downhill pull at (x, z), as a horizontal acceleration.
-pub fn World.pull(w: World, x: f32, z: f32) -> V3 {
+pub fn World.pull(w: World, x: f32, z: f32) -> math.Vec3 {
     v3((w.side[1].dy(-x) - w.side[0].dy(x)) * 13.0, 0.0, w.grade(z) * 13.0)
 }
 /// Extra gravity felt when following the ground at velocity `v`: negative over crests, positive in dips.
-pub fn World.bend(w: World, p: V3, v: V3) -> f32 {
+pub fn World.bend(w: World, p: math.Vec3, v: math.Vec3) -> f32 {
     let s: f32 = 0.0
     for i in 0..4u64 { s += w.hill[i].ddy(-p.z) }
     s * v.z * v.z + (w.side[0].ddy(p.x) + w.side[1].ddy(-p.x)) * v.x * v.x
@@ -76,7 +76,7 @@ pub fn World.shape(mut w: World) {
     w.rng = keep
 }
 
-fn World.bill(mut w: World, p: V3, amount: f32) {
+fn World.bill(mut w: World, p: math.Vec3, amount: f32) {
     w.property += amount
     w.damage += amount
     if amount > 900.0 { w.emit(EV_MONEY, p, amount, 1.0) }
@@ -122,14 +122,14 @@ pub fn World.sweep(mut w: World) {
 }
 
 /// Damage to a wall: a scorched, broken patch at `at`, facing `n`.
-pub fn World.scorch(mut w: World, i: u64, at: V3, n: V3, size: f32, force: f32) {
+pub fn World.scorch(mut w: World, i: u64, at: math.Vec3, n: math.Vec3, size: f32, force: f32) {
     let b: Bld = w.blds[i]
     let got: f32 = minf(b.left, b.value * force)
     w.blds[i].left = b.left - got
     w.blds[i].cool = 0.35
     let slot: u64 = 99
     for k in 0..MAXK {
-        if w.scars[k].r > 0.0 && w.scars[k].p.sub(at).len() < 3.0 { slot = k }
+        if w.scars[k].r > 0.0 && w.scars[k].p.sub(at).length() < 3.0 { slot = k }
     }
     if slot < MAXK {
         w.scars[slot].r = minf(9.0, w.scars[slot].r + size * 0.4)
@@ -142,15 +142,15 @@ pub fn World.scorch(mut w: World, i: u64, at: V3, n: V3, size: f32, force: f32) 
     for _k in 0..(size * 3.0).to_u64() {
         let u = v3(n.x * w.range(3.0, 11.0) + w.sgn() * 4.0, w.range(1.0, 7.0), n.z * w.range(3.0, 11.0) + w.sgn() * 4.0)
         let s = v3(w.range(0.08, 0.3), w.range(0.05, 0.16), w.range(0.08, 0.36))
-        let from = at.add(v3(w.sgn() * size * 0.5, w.range(0.0, 1.0) * size * 0.7, w.sgn() * size * 0.5)).mad(n, 0.4)
+        let from = mad(at.add(v3(w.sgn() * size * 0.5, w.range(0.0, 1.0) * size * 0.7, w.sgn() * size * 0.5)), n, 0.4)
         w.chunk(0, from, u, s, if w.rnd() < 0.3 { 0x9ab0b8 } else { b.paint }, 0.0)
     }
-    w.puff(at.mad(n, 0.8), (size * 1.6).to_u64())
-    if got > 0.0 { w.bill(at.mad(n, 1.0), got) }
+    w.puff(mad(at, n, 0.8), (size * 1.6).to_u64())
+    if got > 0.0 { w.bill(mad(at, n, 1.0), got) }
 }
 
 /// A blast at `p` reaching `blast` metres: walls and street furniture.
-pub fn World.wreck_town(mut w: World, p: V3, blast: f32) {
+pub fn World.wreck_town(mut w: World, p: math.Vec3, blast: f32) {
     for k in 0..w.n_post.to_u64() {
         let dx: f32 = w.posts[k].x - p.x
         let dz: f32 = w.posts[k].z - p.z
@@ -161,7 +161,7 @@ pub fn World.wreck_town(mut w: World, p: V3, blast: f32) {
         let b: Bld = w.blds[i]
         let q = v3(clampf(p.x, b.c.x - b.h.x, b.c.x + b.h.x), clampf(p.y, 1.2, b.c.y + b.h.y), clampf(p.z, b.c.z - b.h.z, b.c.z + b.h.z))
         let d = p.sub(q)
-        let l: f32 = maxf(d.len(), 0.3)
+        let l: f32 = maxf(d.length(), 0.3)
         let reach: f32 = blast * 0.95
         if l > reach { continue }
         let f: f32 = 1.0 - l / reach
@@ -178,7 +178,7 @@ pub fn World.smoulder(mut w: World, dt: f32) {
         w.scar_n[k].r = n.r - dt
         if w.rnd() > dt * 24.0 { continue }
         let s: Scar = w.scars[k]
-        let at = s.p.add(v3(n.p.z * w.sgn() * s.r * 0.5, w.sgn() * s.r * 0.3, -n.p.x * w.sgn() * s.r * 0.5)).mad(n.p, 0.3)
+        let at = mad(s.p.add(v3(n.p.z * w.sgn() * s.r * 0.5, w.sgn() * s.r * 0.3, -n.p.x * w.sgn() * s.r * 0.5)), n.p, 0.3)
         let hot: f32 = minf(1.0, n.r * 0.25)
         let life: f32 = w.range(0.4, 0.9)
         w.part(0, at, v3(n.p.x * 1.6, w.range(1.5, 3.5), n.p.z * 1.6), w.range(0.6, 1.3) * hot, 0.9, life)

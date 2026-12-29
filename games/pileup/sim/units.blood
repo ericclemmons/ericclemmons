@@ -8,7 +8,7 @@ const SLOT: f32 = 0.25
 @inline pub fn Body.unit(b: Body) -> bool { b.seed >= 2.0 }
 
 /// Half the length a body covers along the flat direction `u`.
-@inline fn Body.across(b: Body, u: V3) -> f32 { absf(b.ax.dot(u)) * b.h.x + absf(b.ay.dot(u)) * b.h.y + absf(b.az.dot(u)) * b.h.z }
+@inline fn Body.across(b: Body, u: math.Vec3) -> f32 { absf(b.ax.dot(u)) * b.h.x + absf(b.ay.dot(u)) * b.h.y + absf(b.az.dot(u)) * b.h.z }
 
 /// Send unit `k` (0 police, 1 fire engine, 2 ambulance). Returns false when there is no room for it yet.
 fn World.dispatch(mut w: World, k: u32) -> bool {
@@ -53,7 +53,7 @@ fn World.dispatch(mut w: World, k: u32) -> bool {
 }
 
 /// Clear road ahead of body `i` if it drove along lateral position `c`, up to 45 metres.
-fn World.clear(w: World, i: u64, fwd: V3, right: V3, c: f32) -> f32 {
+fn World.clear(w: World, i: u64, fwd: math.Vec3, right: math.Vec3, c: f32) -> f32 {
     let b: Body = w.bodies[i]
     let best: f32 = 45.0
     let half: f32 = b.h.x + 0.3
@@ -89,9 +89,9 @@ fn World.clear(w: World, i: u64, fwd: V3, right: V3, c: f32) -> f32 {
 fn World.approach(mut w: World, i: u64, dt: f32) {
     let b: Body = w.bodies[i]
     let yaw: f32 = b.cruise
-    let q0 = Quat.yaw(yaw)
-    let fwd = q0.az().scale(-1.0)
-    let right = q0.ax()
+    let q0 = math.Quat.from_rotation_y(yaw)
+    let fwd = axis_z(q0).scale(-1.0)
+    let right = axis_x(q0)
     let lat: f32 = b.p.dot(right)
     let k: f32 = (b.seed - 2.0) / SLOT
     let short: f32 = 9.0 + 6.0 * k.to_u32().to_f32()
@@ -113,9 +113,9 @@ fn World.approach(mut w: World, i: u64, dt: f32) {
     let vx: f32 = clampf((go - lat) * 2.2, -6.5, 6.5) * minf(1.0, s / 7.0)
     w.bodies[i].brake = if want < b.spd - 0.3 { 1.0 } else { 0.0 }
     w.bodies[i].spd = s
-    w.bodies[i].v = fwd.scale(s).mad(right, vx)
-    w.bodies[i].p = b.p.mad(w.bodies[i].v, dt)
-    w.bodies[i].q = Quat.yaw(yaw - vx / maxf(s, 9.0) * 0.8).unit()
+    w.bodies[i].v = mad(fwd.scale(s), right, vx)
+    w.bodies[i].p = mad(b.p, w.bodies[i].v, dt)
+    w.bodies[i].q = math.Quat.from_rotation_y(yaw - vx / maxf(s, 9.0) * 0.8).normalize_or_identity()
     w.bodies[i].axes()
     if s < 0.35 && (left < 1.0 || free < 1.0) {
         w.bodies[i].mode = PARKED

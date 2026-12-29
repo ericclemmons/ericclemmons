@@ -1,0 +1,23 @@
+// Made by layout.mjs from the structs in sim/. Word offsets (4 bytes each); `words` is the whole struct.
+const LAYOUT = {
+  View: {words: 316, vp: 0, sn: 16, sf: 32, inv: 48, prev: 64, eye: 80, sun: 84, sunC: 88, cs: 92, cu: 96, cf: 100, tan: 104, ha: 108, hb: 112, hc: 116, hx: 120, hk: 124, hero: 128, res: 132, opt: 136, gnd: 140, grade: 144, sky: 148, fx: 152, jit: 156, boxAt: 160, boxBy: 164, num: 168, step: 172, lamp: 176, scar: 208, heat: 256, pool: 268},
+  Model: {words: 16, mode: 0, kind: 1, pad0: 2, pad1: 3, h: 4, cab: 8, cab2: 12},
+  Mote: {words: 12, at: 0, vel: 4, info: 8},
+  Burst: {words: 16, at: 0, vel: 4, first: 8, count: 9, kind: 10, seed: 11, look: 12},
+  Inst: {words: 20, p: 0, burnt: 3, q: 4, dent: 8, rgb: 12, seed: 15, glow: 16, brake: 17, boom: 18, live: 19},
+  Sprite: {words: 12, p: 0, size: 3, kind: 4, t: 5, rot: 6, seed: 7, v: 8, pad: 11},
+  Body: {words: 55, p: 0, q: 3, v: 7, w: 10, h: 13, im: 16, ii: 17, ax: 20, ay: 23, az: 26, kind: 29, mode: 30, lane: 31, mate: 32, spd: 33, cruise: 34, hp: 35, fuse: 36, boom: 37, value: 38, full: 39, paint: 40, dent: 41, burnt: 45, seed: 46, still: 47, r: 48, dv: 49, pop: 50, popT: 51, alert: 52, smolder: 53, brake: 54},
+  Solid: {words: 8, c: 0, h: 3, kind: 6, pad: 7},
+  Token: {words: 6, p: 0, kind: 3, on: 4, pad: 5},
+  Event: {words: 6, typ: 0, p: 1, a: 4, b: 5},
+  Light: {words: 4, p: 0, power: 3},
+  Ramp: {words: 4, at: 0, inv: 1, amp: 2, pad: 3},
+  Post: {words: 10, x: 0, z: 1, r: 2, h: 3, kind: 4, value: 5, down: 6, dx: 7, dz: 8, pad: 9},
+  Bld: {words: 10, c: 0, h: 3, value: 6, left: 7, cool: 8, paint: 9},
+  Scar: {words: 4, p: 0, r: 3},
+  Lane: {words: 12, axis: 0, dir: 1, c: 2, y: 3, s0: 4, s1: 5, speed: 6, gap: 7, late: 8, wait: 9, shut: 10, pad: 11},
+  Contact: {words: 18, a: 0, b: 1, n: 2, ra: 5, rb: 8, jn: 11, jt: 12, kn: 15, bias: 16, mu: 17},
+  Part: {words: 12, p: 0, size: 3, v: 4, grow: 7, kind: 8, life: 9, span: 10, seed: 11},
+  Chunk: {words: 20, p: 0, v: 3, q: 6, w: 10, s: 13, kind: 16, life: 17, paint: 18, burnt: 19},
+  World: {words: 119211, scene: 0, seed: 1, time: 2, ts: 3, crashed: 4, done: 5, damage: 6, mult: 7, wrecks: 8, booms: 9, chain: 10, bestChain: 11, charge: 12, ready: 13, since: 14, clock: 15, nEv: 16, nSprite: 17, nChunk: 18, nSolid: 19, hub: 20, rampX: 21, rampD: 22, rampLen: 23, rampH: 24, deckH: 25, deckEnd: 26, roadW: 27, steer: 28, push: 29, hold: 30, missed: 31, rng: 32, nCon: 33, nLane: 34, nextP: 35, nextD: 36, chainT: 37, slowT: 38, slowTs: 39, air: 40, need: 41, quiet: 42, nextL: 43, nTok: 44, flame: 45, vx: 46, rdt: 47, kstart: 48, kcount: 60, ev: 72, lights: 648, tokens: 680, solids: 716, inst: 844, chunksOut: 6844, sprites: 12044, bodies: 40844, hill: 57344, side: 57360, base: 57368, sea: 57369, property: 57370, snapped: 57371, nPost: 57372, nBld: 57373, nextK: 57374, spray: 57375, scars: 57376, scarN: 57424, posts: 57472, blds: 59072, lanes: 60352, contacts: 60640, parts: 82240, chunks: 111040, order: 116240, bucket: 118640, mix: 118897, sprayAt: 118898, act: 118901, nAct: 119201, unitN: 119202, unitT: 119203, unitDir: 119204, unitLo: 119205, unitHi: 119206, unitIn: 119207, inbound: 119208, unitHit: 119209, unitPay: 119210},
+};

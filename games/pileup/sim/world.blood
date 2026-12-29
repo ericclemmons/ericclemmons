@@ -1,5 +1,5 @@
 /// The one flat world both sides share. Every field is 4 bytes, so JS reads it by word index.
-/// Array order and sizes here are mirrored in game/src/sim.js.
+/// `abi.Wgsl` writes the offsets out (see gen/), so JS and the shaders never repeat them by hand.
 namespace pile
 
 pub const MAXB: u64 = 300
@@ -50,86 +50,86 @@ pub const EV_BREAKER: u32 = 11
 pub const EV_KNOCK: u32 = 12
 pub const EV_UNIT: u32 = 13
 
-@repr(C) @derive(Copy)
+@repr(C) @derive(Copy, abi.Wgsl)
 pub struct Body {
-    pub p: V3, pub q: Quat, pub v: V3, pub w: V3
-    pub h: V3, pub im: f32, pub ii: V3
-    pub ax: V3, pub ay: V3, pub az: V3
+    pub p: math.Vec3, pub q: math.Quat, pub v: math.Vec3, pub w: math.Vec3
+    pub h: math.Vec3, pub im: f32, pub ii: math.Vec3
+    pub ax: math.Vec3, pub ay: math.Vec3, pub az: math.Vec3
     pub kind: u32, pub mode: u32, pub lane: u32, pub mate: u32
     pub spd: f32, pub cruise: f32, pub hp: f32, pub fuse: f32
     pub boom: u32, pub value: f32, pub full: f32, pub paint: u32
-    pub dent: Quat, pub burnt: f32, pub seed: f32, pub still: f32, pub r: f32
+    pub dent: math.Quat, pub burnt: f32, pub seed: f32, pub still: f32, pub r: f32
     pub dv: f32, pub pop: f32, pub pop_t: f32, pub alert: f32
     pub smolder: f32, pub brake: f32
 }
 
-@repr(C) @derive(Copy)
+@repr(C) @derive(Copy, abi.Wgsl)
 pub struct Contact {
     pub a: u32, pub b: u32
-    pub n: V3, pub ra: V3, pub rb: V3
-    pub jn: f32, pub jt: V3, pub kn: f32, pub bias: f32, pub mu: f32
+    pub n: math.Vec3, pub ra: math.Vec3, pub rb: math.Vec3
+    pub jn: f32, pub jt: math.Vec3, pub kn: f32, pub bias: f32, pub mu: f32
 }
 
-@repr(C) @derive(Copy)
+@repr(C) @derive(Copy, abi.Wgsl)
 pub struct Part {
-    pub p: V3, pub size: f32, pub v: V3, pub grow: f32
+    pub p: math.Vec3, pub size: f32, pub v: math.Vec3, pub grow: f32
     pub kind: u32, pub life: f32, pub span: f32, pub seed: f32
 }
 
-@repr(C) @derive(Copy)
+@repr(C) @derive(Copy, abi.Wgsl)
 pub struct Chunk {
-    pub p: V3, pub v: V3, pub q: Quat, pub w: V3, pub s: V3
+    pub p: math.Vec3, pub v: math.Vec3, pub q: math.Quat, pub w: math.Vec3, pub s: math.Vec3
     pub kind: u32, pub life: f32, pub paint: u32, pub burnt: f32
 }
 
 /// One traffic lane. `axis` 0 runs along x, 1 along z; `s` is distance along `dir`.
-@repr(C) @derive(Copy)
+@repr(C) @derive(Copy, abi.Wgsl)
 pub struct Lane {
     pub axis: u32, pub dir: f32, pub c: f32, pub y: f32
     pub s0: f32, pub s1: f32, pub speed: f32, pub gap: f32
     pub late: u32, pub wait: f32, pub shut: u32, pub pad: u32
 }
 
-@repr(C) @derive(Copy)
-pub struct Solid { pub c: V3, pub h: V3, pub kind: u32, pub pad: u32 }
+@repr(C) @derive(Copy, abi.Wgsl)
+pub struct Solid { pub c: math.Vec3, pub h: math.Vec3, pub kind: u32, pub pad: u32 }
 
-@repr(C) @derive(Copy)
-pub struct Token { pub p: V3, pub kind: u32, pub on: u32, pub pad: u32 }
+@repr(C) @derive(Copy, abi.Wgsl)
+pub struct Token { pub p: math.Vec3, pub kind: u32, pub on: u32, pub pad: u32 }
 
-@repr(C) @derive(Copy)
-pub struct Event { pub typ: u32, pub p: V3, pub a: f32, pub b: f32 }
+@repr(C) @derive(Copy, abi.Wgsl)
+pub struct Event { pub typ: u32, pub p: math.Vec3, pub a: f32, pub b: f32 }
 
-@repr(C) @derive(Copy)
-pub struct Light { pub p: V3, pub power: f32 }
+@repr(C) @derive(Copy, abi.Wgsl)
+pub struct Light { pub p: math.Vec3, pub power: f32 }
 
 /// GPU instance: position+burnt, quaternion, dents (or debris scale), colour+seed, flags.
-@repr(C) @derive(Copy)
+@repr(C) @derive(Copy, abi.Wgsl)
 pub struct Inst {
-    pub p: V3, pub burnt: f32, pub q: Quat, pub dent: Quat
-    pub rgb: V3, pub seed: f32, pub glow: f32, pub brake: f32, pub boom: f32, pub live: f32
+    pub p: math.Vec3, pub burnt: f32, pub q: math.Quat, pub dent: math.Quat
+    pub rgb: math.Vec3, pub seed: f32, pub glow: f32, pub brake: f32, pub boom: f32, pub live: f32
 }
 
 /// GPU particle.
-@repr(C) @derive(Copy)
-pub struct Sprite { pub p: V3, pub size: f32, pub kind: f32, pub t: f32, pub rot: f32, pub seed: f32, pub v: V3, pub pad: f32 }
+@repr(C) @derive(Copy, abi.Wgsl)
+pub struct Sprite { pub p: math.Vec3, pub size: f32, pub kind: f32, pub t: f32, pub rot: f32, pub seed: f32, pub v: math.Vec3, pub pad: f32 }
 
 /// One smooth step in the ground: `amp` metres over 1/`inv` metres, starting at `at`.
-@repr(C) @derive(Copy)
+@repr(C) @derive(Copy, abi.Wgsl)
 pub struct Ramp { pub at: f32, pub inv: f32, pub amp: f32, pub pad: f32 }
 
 /// Street furniture, filled in by JS from the scenery. Kind 0 metal, 1 tree, 2 hydrant.
-@repr(C) @derive(Copy)
+@repr(C) @derive(Copy, abi.Wgsl)
 pub struct Post { pub x: f32, pub z: f32, pub r: f32, pub h: f32, pub kind: u32, pub value: f32, pub down: u32, pub dx: f32, pub dz: f32, pub pad: u32 }
 
 /// A building near the crash, filled in by JS.
-@repr(C) @derive(Copy)
-pub struct Bld { pub c: V3, pub h: V3, pub value: f32, pub left: f32, pub cool: f32, pub paint: u32 }
+@repr(C) @derive(Copy, abi.Wgsl)
+pub struct Bld { pub c: math.Vec3, pub h: math.Vec3, pub value: f32, pub left: f32, pub cool: f32, pub paint: u32 }
 
 /// A broken patch of wall (or, in `scar_n`, its outward normal and seconds of fire left).
-@repr(C) @derive(Copy)
-pub struct Scar { pub p: V3, pub r: f32 }
+@repr(C) @derive(Copy, abi.Wgsl)
+pub struct Scar { pub p: math.Vec3, pub r: f32 }
 
-@repr(C)
+@repr(C) @derive(abi.Wgsl)
 pub struct World {
     // 0..31: header JS reads every frame.
     pub scene: u32, pub seed: u32, pub time: f32, pub ts: f32
@@ -171,7 +171,7 @@ pub struct World {
     pub bucket: [u32; 257]
     // Traffic mix: 0 everyday, 1 light, 2 tanker convoy, 3 buses, 4 truck route.
     pub mix: u32
-    pub spray_at: V3
+    pub spray_at: math.Vec3
     // Bodies that can hit something this step.
     pub act: [u32; 300], pub n_act: u32
     // First responders. The last three words are read by JS from the end of the struct.
@@ -194,7 +194,7 @@ pub fn World.next(mut w: World) -> u32 {
 /// Uniform in [-1, 1).
 @inline pub fn World.sgn(mut w: World) -> f32 { w.rnd() * 2.0 - 1.0 }
 
-pub fn World.emit(mut w: World, typ: u32, p: V3, a: f32, b: f32) {
+pub fn World.emit(mut w: World, typ: u32, p: math.Vec3, a: f32, b: f32) {
     if w.n_ev >= 96 { return }
     w.ev[w.n_ev.to_u64()] = Event { typ, p, a, b }
     w.n_ev += 1
@@ -231,7 +231,7 @@ pub fn World.ground(w: World, x: f32, y: f32, z: f32) -> f32 {
 }
 
 @repr(C) @derive(Copy)
-pub struct Spec { pub h: V3, pub mass: f32, pub hp: f32, pub value: f32, pub blast: f32 }
+pub struct Spec { pub h: math.Vec3, pub mass: f32, pub hp: f32, pub value: f32, pub blast: f32 }
 
 pub fn spec(kind: u32) -> Spec {
     if kind == PLAYER { return Spec { h: v3(0.97, 0.58, 2.25), mass: 1900.0, hp: 1000000.0, value: 14000.0, blast: 15.0 } }

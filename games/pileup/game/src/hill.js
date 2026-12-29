@@ -1,8 +1,8 @@
 // The shape of the ground. sim/town.blood lays the hills out and physics runs on a flat plane beneath them;
-// everything drawn is lifted by HILL.y. The same formula is in HILL_GL for moving things.
+// everything drawn is lifted by HILL.y. The same formula is `hill` in wgsl/common.wgsl for moving things.
 const HILL = {
   z: [], x: [], base: 0, sea: 0, low: 0,
-  load() { const f = sim.f, R = o => ({ at: f[o], inv: f[o + 1], amp: f[o + 2] }); this.z = [0, 1, 2, 3].map(i => R(AT.hill + i * 4)); this.x = [0, 1].map(i => R(AT.side + i * 4)); this.base = f[AT.town]; this.sea = f[AT.town + 1]; this.low = 0; for (let d = -160; d < 960; d += 20) this.low = Math.min(this.low, this.y(0, -d)); this.low += Math.min(0, this.x[0].amp) + Math.min(0, this.x[1].amp); },
+  load() { const f = sim.f, R = o => ({ at: f[o], inv: f[o + 1], amp: f[o + 2] }); this.z = [0, 1, 2, 3].map(i => R(AT.hill + i * 4)); this.x = [0, 1].map(i => R(AT.side + i * 4)); this.base = f[AT.base]; this.sea = f[AT.sea]; this.low = 0; for (let d = -160; d < 960; d += 20) this.low = Math.min(this.low, this.y(0, -d)); this.low += Math.min(0, this.x[0].amp) + Math.min(0, this.x[1].amp); },
   // Height and slope at (x, z).
   at(x, z) {
     let y = this.base, dz = 0; for (const r of this.z) { const t = Math.max(0, Math.min(1, (-z - r.at) * r.inv)); y += r.amp * t * t * (3 - 2 * t); dz -= r.amp * r.inv * 6 * t * (1 - t); }
@@ -13,7 +13,8 @@ const HILL = {
   lift(p) { return [p[0], p[1] + this.y(p[0], p[2]), p[2]]; },
   // Grid lines along which long flat pieces are cut so they can follow the curve.
   cuts() { const c = (rs, sg) => { const o = new Set(); rs.forEach((r, i) => { if (!r.inv || !r.amp && !(this.sea && i)) return; const w = 1 / r.inv, n = Math.ceil(w / (w > 120 ? 9 : 5)); for (let k = 0; k <= n; k++) o.add(+(sg[i] * (r.at + w * k / n)).toFixed(3)); }); return [...o].sort((a, b) => a - b); }; return { z: c(this.z, [-1, -1, -1, -1]), x: c(this.x, [1, -1]) }; },
-  set(gl, u) { const [a, b] = this.x, q = k => this.z.map(r => r[k]); gl.uniform4fv(u.uHA, q('at')); gl.uniform4fv(u.uHB, q('inv')); gl.uniform4fv(u.uHC, q('amp')); gl.uniform4f(u.uHX, a.at, b.at, a.inv, b.inv); gl.uniform4f(u.uHK, this.base, a.amp, b.amp, this.sea); },
+// The same numbers for the shaders (`hill` in wgsl/common.wgsl).
+  fill(f, o) { const [a, b] = this.x, W = LAYOUT.View; this.z.forEach((r, i) => { f[o + W.ha + i] = r.at; f[o + W.hb + i] = r.inv; f[o + W.hc + i] = r.amp; }); f.set([a.at, b.at, a.inv, b.inv], o + W.hx); f.set([this.base, a.amp, b.amp, this.sea], o + W.hk); },
 };
 // Lay a mesh over the hills. Ranges in `m.hold` move as one piece (buildings); the rest follows the ground, cut along the grid.
 function drape(m, cuts, min) {
@@ -30,7 +31,3 @@ function drape(m, cuts, min) {
   }
   m.tag = tag;
 }
-const HILL_GL = `uniform vec4 uHA,uHB,uHC,uHX,uHK;
-float hill(vec2 p){vec4 t=clamp((-p.y-uHA)*uHB,0.,1.);float a=dot(uHC,t*t*(3.-2.*t))+uHK.x;vec2 s=clamp((vec2(p.x,-p.x)-uHX.xy)*uHX.zw,0.,1.);s*=s*(3.-2.*s);return a*(1.-uHK.w*s.y)+s.x*uHK.y+s.y*uHK.z;}
-vec2 grad(vec2 p){float h=hill(p);return vec2(hill(p+vec2(1.,0.))-h,hill(p+vec2(0.,1.))-h);}
-`;

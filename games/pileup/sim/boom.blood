@@ -2,28 +2,28 @@
 namespace pile
 
 // Particle kinds: 0 fire, 1 smoke, 2 spark, 3 flash, 4 dust, 5 fireball, 7 flame tongue, 8 ground fire.
-pub fn World.part(mut w: World, kind: u32, p: V3, v: V3, size: f32, grow: f32, life: f32) {
+pub fn World.part(mut w: World, kind: u32, p: math.Vec3, v: math.Vec3, size: f32, grow: f32, life: f32) {
     let seed: f32 = w.rnd()
     w.parts[w.next_p.to_u64()] = Part { p, size, v, grow, kind, life, span: life, seed }
     w.next_p = (w.next_p + 1) % 2400
 }
-pub fn World.sparks(mut w: World, p: V3, v: V3, n: u64) {
+pub fn World.sparks(mut w: World, p: math.Vec3, v: math.Vec3, n: u64) {
     for _i in 0..n {
         let u = v.add(v3(w.sgn() * 7.0, w.range(1.0, 9.0), w.sgn() * 7.0))
         let life: f32 = w.range(0.25, 0.9)
         w.part(2, p, u, 0.09, 0.0, life)
     }
 }
-pub fn World.puff(mut w: World, p: V3, n: u64) {
+pub fn World.puff(mut w: World, p: math.Vec3, n: u64) {
     for _i in 0..n {
         let u = v3(w.sgn() * 2.5, w.range(0.5, 2.0), w.sgn() * 2.5)
         let life: f32 = w.range(0.5, 1.2)
         w.part(4, p, u, 0.7, 2.2, life)
     }
 }
-pub fn World.chunk(mut w: World, kind: u32, p: V3, v: V3, s: V3, paint: u32, burnt: f32) {
+pub fn World.chunk(mut w: World, kind: u32, p: math.Vec3, v: math.Vec3, s: math.Vec3, paint: u32, burnt: f32) {
     let spin = v3(w.sgn() * 14.0, w.sgn() * 14.0, w.sgn() * 14.0)
-    let q = Quat { x: w.sgn(), y: w.sgn(), z: w.sgn(), w: w.sgn() }.unit()
+    let q = math.Quat { x: w.sgn(), y: w.sgn(), z: w.sgn(), w: w.sgn() }.normalize_or_identity()
     let life: f32 = w.range(9.0, 16.0)
     w.chunks[w.next_d.to_u64()] = Chunk { p, v, q, w: spin, s, kind, life, paint, burnt }
     w.next_d = (w.next_d + 1) % 260
@@ -86,7 +86,7 @@ pub fn World.explode(mut w: World, i: u64) {
     for j in 0..MAXB {
         if j == i || w.bodies[j].mode == FREE || w.bodies[j].mode == HERO { continue }
         let d = w.bodies[j].p.sub(b.p)
-        let l: f32 = maxf(d.len(), 0.5)
+        let l: f32 = maxf(d.length(), 0.5)
         // Long vehicles are hit where they are closest, not at their middle.
         let reach: f32 = s.blast + w.bodies[j].h.z * 0.6
         if l > reach { continue }
@@ -238,7 +238,7 @@ pub fn World.drift(mut w: World, dt: f32, air: f32) {
             if p.kind == 0 || p.kind == 5 { p.v.y += 6.5 * t }
             if p.kind == 1 { p.v.y += 9.0 * t; p.v.x += 1.5 * t }
         }
-        p.p = p.p.mad(p.v, t)
+        p.p = mad(p.p, p.v, t)
         if p.p.y < p.size * 0.3 && p.kind != 2 && p.kind != 7 { p.p.y = p.size * 0.3 }
         p.size += p.grow * t
         w.parts[i] = p
@@ -248,7 +248,7 @@ pub fn World.drift(mut w: World, dt: f32, air: f32) {
         let c: Chunk = w.chunks[i]
         c.life -= dt
         c.v.y -= 14.0 * dt
-        c.p = c.p.mad(c.v, dt)
+        c.p = mad(c.p, c.v, dt)
         let rest: f32 = if c.kind == 1 { 0.33 } else { 0.06 }
         let g: f32 = w.ground(c.p.x, c.p.y, c.p.z) + rest
         if c.p.y < g {
@@ -259,7 +259,7 @@ pub fn World.drift(mut w: World, dt: f32, air: f32) {
             c.v = v3(c.v.x * grip, up, c.v.z * grip)
             c.w = c.w.scale(if hard { 0.6 } else { maxf(0.0, 1.0 - 6.0 * dt) })
         }
-        c.q = c.q.spin(c.w, dt)
+        c.q = turned(c.q, c.w, dt)
         w.chunks[i] = c
     }
     for i in 0..8u64 { w.lights[i].power *= maxf(0.0, 1.0 - 5.0 * dt) }

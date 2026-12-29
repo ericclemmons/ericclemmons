@@ -3,8 +3,8 @@
 import fs from 'fs';
 const src = f => fs.readFileSync(new URL('../game/src/' + f, import.meta.url), 'utf8');
 export function boot() {
-  const e = new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync(new URL('../game/pileup.wasm', import.meta.url))), {}).exports; e.__wasm_call_ctors?.(); const size = e.pl_size() >>> 0, p = e.blood_alloc(size, 16) >>> 0;
-  const kit = new Function(['sim', 'hill', 'mesh', 'world', 'city', 'blocks', 'district', 'levels'].map(f => src(f + '.js')).join('\n') + '\nreturn { sim, HDR, AT, BODY, MAXB, LEVELS, buildWorld };')();
+  const e = new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync(process.env.PILEUP_WASM || new URL('../game/pileup.wasm', import.meta.url))), {}).exports; e.__wasm_call_ctors?.(); const size = e.pl_size() >>> 0, p = e.blood_alloc(size, 16) >>> 0;
+  const kit = new Function(['layout', 'sim', 'hill', 'mesh', 'world', 'city', 'blocks', 'district', 'levels'].map(f => src(f + '.js')).join('\n') + '\nreturn { sim, HDR, AT, BD, BODY, MAXB, LEVELS, buildWorld };')();
   Object.assign(kit.sim, { e, size, ptr: p, f: new Float32Array(e.memory.buffer, p, size / 4), u: new Uint32Array(e.memory.buffer, p, size / 4) }); return kit;
 }
 export function town(kit, seed, scene, mix, night = 0.5) {
@@ -14,7 +14,7 @@ export function town(kit, seed, scene, mix, night = 0.5) {
 // at the richest nearby cluster, with a person's delay and a rough aim.
 const noise = n => { const v = Math.sin(n * 127.1 + 311.7) * 43758.5453; return v - Math.floor(v); };
 function rich(kit, x, z) {
-  const { sim, AT, BODY, MAXB } = kit, f = sim.f, u = sim.u, out = []; for (let i = 1; i < MAXB; i++) { const o = AT.bodies + i * BODY; if (!u[o + 30] || !(f[o + 38] > 0) || u[o + 45]) continue; const dx = f[o] - x, dz = f[o + 2] - z; out.push([dx, dz, Math.hypot(dx, dz), f[o + 38], f[o + 7], f[o + 9]]); } return out;
+  const { sim, AT, BD, BODY, MAXB } = kit, f = sim.f, u = sim.u, out = []; for (let i = 1; i < MAXB; i++) { const o = AT.bodies + i * BODY; if (!u[o + BD.mode] || !(f[o + BD.value] > 0) || u[o + BD.burnt]) continue; const dx = f[o] - x, dz = f[o + 2] - z; out.push([dx, dz, Math.hypot(dx, dz), f[o + BD.value], f[o + BD.v], f[o + BD.v + 2]]); } return out;
 }
 export function keen(kit, k, r) {
   const h = kit.sim.hero(), L = rich(kit, h.p[0], h.p[2]); let best = 0, dir = noise(r) * 6.28;

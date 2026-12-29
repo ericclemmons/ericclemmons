@@ -4,34 +4,34 @@ namespace pile
 const NONE: u32 = 4294967295
 
 pub fn Body.axes(mut b: Body) {
-    b.ax = b.q.ax()
-    b.ay = b.q.ay()
-    b.az = b.q.az()
+    b.ax = axis_x(b.q)
+    b.ay = axis_y(b.q)
+    b.az = axis_z(b.q)
 }
-@inline pub fn Body.to_world(b: Body, l: V3) -> V3 {
+@inline pub fn Body.to_world(b: Body, l: math.Vec3) -> math.Vec3 {
     v3(
         b.ax.x * l.x + b.ay.x * l.y + b.az.x * l.z,
         b.ax.y * l.x + b.ay.y * l.y + b.az.y * l.z,
         b.ax.z * l.x + b.ay.z * l.y + b.az.z * l.z,
     )
 }
-@inline pub fn Body.to_local(b: Body, d: V3) -> V3 { v3(b.ax.dot(d), b.ay.dot(d), b.az.dot(d)) }
+@inline pub fn Body.to_local(b: Body, d: math.Vec3) -> math.Vec3 { v3(b.ax.dot(d), b.ay.dot(d), b.az.dot(d)) }
 /// Inverse inertia applied to a world-space vector.
-@inline pub fn Body.inv_i(b: Body, t: V3) -> V3 {
+@inline pub fn Body.inv_i(b: Body, t: math.Vec3) -> math.Vec3 {
     let l = b.to_local(t)
     b.to_world(v3(l.x * b.ii.x, l.y * b.ii.y, l.z * b.ii.z))
 }
-@inline pub fn Body.vel_at(b: Body, r: V3) -> V3 { b.v.add(b.w.cross(r)) }
-@inline pub fn Body.kick(mut b: Body, r: V3, j: V3) {
-    b.v = b.v.mad(j, b.im)
+@inline pub fn Body.vel_at(b: Body, r: math.Vec3) -> math.Vec3 { b.v.add(b.w.cross(r)) }
+@inline pub fn Body.kick(mut b: Body, r: math.Vec3, j: math.Vec3) {
+    b.v = mad(b.v, j, b.im)
     b.w = b.w.add(b.inv_i(r.cross(j)))
 }
-@inline fn Body.eff(b: Body, r: V3, n: V3) -> f32 {
+@inline fn Body.eff(b: Body, r: math.Vec3, n: math.Vec3) -> f32 {
     let rn = r.cross(n)
     b.im + rn.dot(b.inv_i(rn))
 }
 
-pub fn World.place(mut w: World, kind: u32, p: V3, yaw: f32, mode: u32) -> u64 {
+pub fn World.place(mut w: World, kind: u32, p: math.Vec3, yaw: f32, mode: u32) -> u64 {
     let slot: u64 = 0
     if kind != PLAYER {
         slot = 1
@@ -39,7 +39,7 @@ pub fn World.place(mut w: World, kind: u32, p: V3, yaw: f32, mode: u32) -> u64 {
         if slot >= MAXB { return MAXB }
     }
     let s = spec(kind)
-    let q = Quat.yaw(yaw)
+    let q = math.Quat.from_rotation_y(yaw)
     let m: f32 = s.mass
     let hx: f32 = s.h.x * s.h.x
     let hy: f32 = s.h.y * s.h.y
@@ -49,10 +49,10 @@ pub fn World.place(mut w: World, kind: u32, p: V3, yaw: f32, mode: u32) -> u64 {
     w.bodies[slot] = Body {
         p, q, v: zero, w: zero, h: s.h, im: 1.0 / m
         ii: v3(3.0 / (m * (hy + hz)), 3.0 / (m * (hx + hz)), 3.0 / (m * (hx + hy)))
-        ax: q.ax(), ay: q.ay(), az: q.az()
+        ax: axis_x(q), ay: axis_y(q), az: axis_z(q)
         kind, mode, lane: NONE, mate: NONE, spd: 0.0, cruise: 0.0, hp: s.hp, fuse: -1.0
         boom: 0, value: s.value, full: s.value, paint: 0xcccccc
-        dent: Quat { x: 0.0, y: 0.0, z: 0.0, w: 0.0 }, burnt: 0.0, seed, still: 0.0
+        dent: math.Quat { x: 0.0, y: 0.0, z: 0.0, w: 0.0 }, burnt: 0.0, seed, still: 0.0
         r: std.f32.sqrt(hx + hy + hz), dv: 0.0, pop: 0.0, pop_t: 0.0, alert: -1.0, smolder: 0.0, brake: 0.0
     }
     slot
@@ -84,7 +84,7 @@ pub fn World.wreck(mut w: World, i: u64, hit: f32) {
     if mate != NONE { w.wreck(mate.to_u64(), 0.0) }
 }
 
-fn World.contact(mut w: World, a: u32, b: u32, n: V3, at: V3, pen: f32, mu: f32) {
+fn World.contact(mut w: World, a: u32, b: u32, n: math.Vec3, at: math.Vec3, pen: f32, mu: f32) {
     if w.n_con.to_u64() >= MAXC { return }
     let ba: Body = w.bodies[a.to_u64()]
     let ra = at.sub(ba.p)
@@ -123,10 +123,10 @@ fn World.ground_contacts(mut w: World, i: u64) {
 }
 
 @derive(Copy)
-struct Touch { hit: bool, n: V3, at: V3, pen: f32 }
+struct Touch { hit: bool, n: math.Vec3, at: math.Vec3, pen: f32 }
 
 /// Sphere against an oriented box given in the box's own frame.
-fn ball_box(c: V3, r: f32, h: V3) -> Touch {
+fn ball_box(c: math.Vec3, r: f32, h: math.Vec3) -> Touch {
     let q = v3(clampf(c.x, -h.x, h.x), clampf(c.y, -h.y, h.y), clampf(c.z, -h.z, h.z))
     let d = c.sub(q)
     let l2: f32 = d.dot(d)
@@ -159,7 +159,7 @@ fn Body.balls(b: Body) -> u64 {
     let rows: u64 = if b.h.y > r * 1.25 { 2 } else { 1 }
     if along < 1 { rows } else { along * rows }
 }
-fn Body.ball(b: Body, k: u64) -> V3 {
+fn Body.ball(b: Body, k: u64) -> math.Vec3 {
     let r: f32 = b.ball_r()
     let rows: u64 = if b.h.y > r * 1.25 { 2 } else { 1 }
     let along: u64 = std.num.max(b.balls() / rows, 1)
@@ -255,7 +255,7 @@ fn World.pairs(mut w: World) {
             let hit: bool = w.balls_vs_box(j, i)
             if w.balls_vs_box(i, j) { hit = true }
             if !hit { continue }
-            let rel: f32 = w.bodies[i].v.sub(w.bodies[j].v).len()
+            let rel: f32 = w.bodies[i].v.sub(w.bodies[j].v).length()
             let fresh: bool = w.bodies[i].parked() || w.bodies[j].parked() || mi == HERO
             if mi == HERO { w.crash(rel) }
             if rel > 0.4 {
@@ -286,10 +286,10 @@ fn World.solve(mut w: World) {
             let jn: f32 = maxf(0.0, k.jn + dj)
             let step = k.n.scale(jn - k.jn)
             // Friction: a tangent impulse clamped inside the cone.
-            let vt = rv.mad(k.n, -rv.dot(k.n))
-            let jt = k.jt.mad(vt, -k.kn * 0.8)
+            let vt = mad(rv, k.n, -rv.dot(k.n))
+            let jt = mad(k.jt, vt, -k.kn * 0.8)
             let cap: f32 = k.mu * jn
-            let tl: f32 = jt.len()
+            let tl: f32 = jt.length()
             if tl > cap { jt = jt.scale(cap / maxf(tl, 0.0001)) }
             step = step.add(jt.sub(k.jt))
             w.contacts[c].jn = jn
@@ -311,14 +311,14 @@ fn World.joints(mut w: World) {
         let gap = w.bodies[i].p.add(ra).sub(w.bodies[j].p.add(rb))
         let rv = w.bodies[i].vel_at(ra).sub(w.bodies[j].vel_at(rb))
         let want = rv.add(gap.scale(6.0))
-        let l: f32 = want.len()
+        let l: f32 = want.length()
         if l < 0.001 { continue }
         let n = want.scale(1.0 / l)
         let k: f32 = w.bodies[i].eff(ra, n) + w.bodies[j].eff(rb, n)
         let imp = n.scale(-l / k)
         w.bodies[i].kick(ra, imp)
         w.bodies[j].kick(rb, imp.scale(-1.0))
-        if gap.len() > 1.6 || l > 46.0 { w.uncouple(i) }
+        if gap.length() > 1.6 || l > 46.0 { w.uncouple(i) }
     }
 }
 pub fn World.uncouple(mut w: World, i: u64) {
@@ -351,7 +351,7 @@ fn World.toll(mut w: World) {
         if hard > 1.6 && w.rnd() < 0.6 {
             w.sparks(at, w.bodies[ia].v.scale(0.5), minf(hard, 9.0).to_u64())
             if hard > 4.0 { w.puff(at, 1) }
-        } else if k.b == NONE && w.bodies[ia].v.len() > 7.0 && w.rnd() < 0.05 {
+        } else if k.b == NONE && w.bodies[ia].v.length() > 7.0 && w.rnd() < 0.05 {
             w.sparks(at, w.bodies[ia].v.scale(0.7), 1)
         }
     }
@@ -367,7 +367,7 @@ fn World.toll(mut w: World) {
         if w.bodies[i].hp <= 0.0 { w.ignite(i) }
     }
 }
-fn Body.crumple(mut b: Body, r: V3, dv: f32) {
+fn Body.crumple(mut b: Body, r: math.Vec3, dv: f32) {
     let l = b.to_local(r)
     let x: f32 = l.x / b.h.x
     let z: f32 = l.z / b.h.z
@@ -401,12 +401,12 @@ pub fn World.substep(mut w: World, dt: f32) {
         if !w.bodies[i].lively() { continue }
         let b: Body = w.bodies[i]
         let drag: f32 = 1.0 - 0.05 * dt
-        let spin: f32 = b.w.len()
+        let spin: f32 = b.w.length()
         let hold: f32 = (1.0 - 0.5 * dt) * (if spin > 11.0 { 11.0 / spin } else { 1.0 })
         b.v = b.v.scale(drag)
         b.w = b.w.scale(hold)
-        b.p = b.p.mad(b.v, dt)
-        b.q = b.q.spin(b.w, dt)
+        b.p = mad(b.p, b.v, dt)
+        b.q = turned(b.q, b.w, dt)
         b.axes()
         // Nothing falls out of the world.
         if b.p.y < 0.1 { b.p.y = 0.1; b.v.y = maxf(b.v.y, 0.0) }
