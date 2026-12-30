@@ -1,0 +1,444 @@
+/// Tumbling tiles: oriented boxes, sweep along x, clipped face manifolds, sequential impulses. y points down.
+namespace brick
+
+pub const MAXB: u64 = 1800
+pub const MAXS: u64 = 3000
+pub const MAXF: u64 = 512
+pub const MAXC: u64 = 12000
+pub const OUT: u32 = 0
+pub const AWAKE: u32 = 1
+pub const ASLEEP: u32 = 2
+pub const STUCK: u32 = 3
+
+@inline fn v3(x: f32, y: f32, z: f32) -> math.Vec3 { math.Vec3 { x, y, z } }
+@inline fn mad(a: math.Vec3, b: math.Vec3, s: f32) -> math.Vec3 { v3(a.x + b.x * s, a.y + b.y * s, a.z + b.z * s) }
+@inline fn minf(a: f32, b: f32) -> f32 { if a < b { a } else { b } }
+@inline fn maxf(a: f32, b: f32) -> f32 { if a > b { a } else { b } }
+@inline fn absf(x: f32) -> f32 { std.f32.abs(x) }
+
+/// 36 words; slot 0 is the immovable world.
+@repr(C) @derive(Copy)
+pub struct Body {
+    pub p: math.Vec3, pub q: math.Quat, pub v: math.Vec3, pub w: math.Vec3
+    pub im: f32, pub ii: math.Vec3
+    pub state: u32, pub group: u32, pub s0: u32, pub sn: u32
+    pub idle: f32, pub touch: u32, pub hit: f32, pub sup: u32
+    pub ax: math.Vec3, pub ay: math.Vec3, pub az: math.Vec3
+    pub lin: f32, pub ang: f32
+}
+/// An oriented box. 20 words: local offset, turn about z, half size, then its place in the world.
+@repr(C) @derive(Copy)
+pub struct Shape {
+    pub o: math.Vec3, pub ca: f32, pub sa: f32, pub h: math.Vec3
+    pub c: math.Vec3, pub ax: math.Vec3, pub ay: math.Vec3, pub az: math.Vec3
+}
+/// Scenery. Kind 0 is a box, 1 a plane facing `ax` through `c`. 20 words.
+@repr(C) @derive(Copy)
+pub struct Fixed {
+    pub c: math.Vec3, pub ax: math.Vec3, pub ay: math.Vec3, pub az: math.Vec3, pub h: math.Vec3
+    pub kind: u32, pub group: u32, pub on: u32, pub floor: u32, pub reach: f32
+}
+@repr(C) @derive(Copy)
+pub struct Span { pub lo: math.Vec3, pub hi: math.Vec3 }
+@repr(C) @derive(Copy)
+pub struct Row { pub d: math.Vec3, pub ra: math.Vec3, pub rb: math.Vec3, pub ia: math.Vec3, pub ib: math.Vec3, pub k: f32, pub j: f32 }
+@repr(C) @derive(Copy)
+pub struct Contact { pub a: u32, pub b: u32, pub ma: f32, pub mb: f32, pub bias: f32, pub mu: f32, pub n: Row, pub t: Row, pub s: Row }
+
+@repr(C)
+pub struct Sim {
+    pub n_body: u32, pub n_fix: u32, pub n_con: u32, pub n_ord: u32
+    pub gravity: f32, pub iters: u32, pub lost: u32, pub pad: u32
+    pub bodies: [Body; 1800]
+    pub shapes: [Shape; 3000]
+    pub fixed: [Fixed; 512]
+    pub span: [Span; 1800]
+    pub order: [u32; 1800]
+    pub con: [Contact; 12000]
+    pub poly: [math.Vec3; 16]
+    pub tmp: [math.Vec3; 16]
+}
+
+@inline fn turn(ax: math.Vec3, ay: math.Vec3, az: math.Vec3, l: math.Vec3) -> math.Vec3 {
+    v3(ax.x * l.x + ay.x * l.y + az.x * l.z, ax.y * l.x + ay.y * l.y + az.y * l.z, ax.z * l.x + ay.z * l.y + az.z * l.z)
+}
+
+fn Sim.pose(mut w: Sim, i: u64) {
+    let q: math.Quat = w.bodies[i].q
+    let p: math.Vec3 = w.bodies[i].p
+    let ax = v3(1.0 - 2.0 * (q.y * q.y + q.z * q.z), 2.0 * (q.x * q.y + q.w * q.z), 2.0 * (q.x * q.z - q.w * q.y))
+    let ay = v3(2.0 * (q.x * q.y - q.w * q.z), 1.0 - 2.0 * (q.x * q.x + q.z * q.z), 2.0 * (q.y * q.z + q.w * q.x))
+    let az = v3(2.0 * (q.x * q.z + q.w * q.y), 2.0 * (q.y * q.z - q.w * q.x), 1.0 - 2.0 * (q.x * q.x + q.y * q.y))
+    w.bodies[i].ax = ax
+    w.bodies[i].ay = ay
+    w.bodies[i].az = az
+    let lo = v3(1.0e9, 1.0e9, 1.0e9)
+    let hi = v3(-1.0e9, -1.0e9, -1.0e9)
+    let s0: u64 = w.bodies[i].s0.to_u64()
+    for s in s0..s0 + w.bodies[i].sn.to_u64() {
+        let k: Shape = w.shapes[s]
+        let c = p.add(turn(ax, ay, az, k.o))
+        let sx = v3(ax.x * k.ca + ay.x * k.sa, ax.y * k.ca + ay.y * k.sa, ax.z * k.ca + ay.z * k.sa)
+        let sy = v3(ay.x * k.ca - ax.x * k.sa, ay.y * k.ca - ax.y * k.sa, ay.z * k.ca - ax.z * k.sa)
+        let e = v3(
+            absf(sx.x) * k.h.x + absf(sy.x) * k.h.y + absf(az.x) * k.h.z,
+            absf(sx.y) * k.h.x + absf(sy.y) * k.h.y + absf(az.y) * k.h.z,
+            absf(sx.z) * k.h.x + absf(sy.z) * k.h.y + absf(az.z) * k.h.z,
+        )
+        lo = v3(minf(lo.x, c.x - e.x), minf(lo.y, c.y - e.y), minf(lo.z, c.z - e.z))
+        hi = v3(maxf(hi.x, c.x + e.x), maxf(hi.y, c.y + e.y), maxf(hi.z, c.z + e.z))
+        w.shapes[s].c = c
+        w.shapes[s].ax = sx
+        w.shapes[s].ay = sy
+        w.shapes[s].az = az
+    }
+    w.span[i] = Span { lo, hi }
+}
+
+@inline fn Sim.inv_i(w: Sim, i: u64, t: math.Vec3) -> math.Vec3 {
+    let ii: math.Vec3 = w.bodies[i].ii
+    let ax: math.Vec3 = w.bodies[i].ax
+    let ay: math.Vec3 = w.bodies[i].ay
+    let az: math.Vec3 = w.bodies[i].az
+    turn(ax, ay, az, v3(ax.dot(t) * ii.x, ay.dot(t) * ii.y, az.dot(t) * ii.z))
+}
+@inline fn Sim.row(w: Sim, a: u64, b: u64, ma: f32, mb: f32, ra: math.Vec3, rb: math.Vec3, d: math.Vec3) -> Row {
+    let xa = ra.cross(d)
+    let xb = rb.cross(d)
+    let ia = v3(0.0, 0.0, 0.0)
+    let ib = v3(0.0, 0.0, 0.0)
+    if ma > 0.0 { ia = w.inv_i(a, xa) }
+    if mb > 0.0 { ib = w.inv_i(b, xb) }
+    Row { d, ra: xa, rb: xb, ia, ib, k: 1.0 / (ma + mb + xa.dot(ia) + xb.dot(ib)), j: 0.0 }
+}
+/// Speed of `a` towards `b` along a row.
+@inline fn Sim.rate(w: Sim, a: u64, b: u64, r: Row) -> f32 {
+    r.d.dot(w.bodies[a].v) + r.ra.dot(w.bodies[a].w) - r.d.dot(w.bodies[b].v) - r.rb.dot(w.bodies[b].w)
+}
+
+/// `n` points from `a` to `b`; `b` 0 is the world.
+fn Sim.touch(mut w: Sim, a: u64, b: u64, n: math.Vec3, at: math.Vec3, pen: f32, floor: bool, dt: f32) {
+    let c: u64 = w.n_con.to_u64()
+    if c >= MAXC { w.lost += 1; return }
+    let ma: f32 = if w.bodies[a].state == AWAKE { w.bodies[a].im } else { 0.0 }
+    let mb: f32 = if b != 0 && w.bodies[b].state == AWAKE { w.bodies[b].im } else { 0.0 }
+    let ra = at.sub(w.bodies[a].p)
+    let rb = if b == 0 { v3(0.0, 0.0, 0.0) } else { at.sub(w.bodies[b].p) }
+    let rn = w.row(a, b, ma, mb, ra, rb, n)
+    let t = if absf(n.x) > 0.7 { v3(-n.y, n.x, 0.0) } else { v3(0.0, -n.z, n.y) }
+    t = t.scale(1.0 / t.length())
+    let rt = w.row(a, b, ma, mb, ra, rb, t)
+    let rs = w.row(a, b, ma, mb, ra, rb, n.cross(t))
+    let vn: f32 = w.rate(a, b, rn)
+    let bias: f32 = minf(maxf(pen - 0.15, 0.0) * 0.2 / dt, 160.0)
+    if vn > 40.0 { bias = maxf(bias, vn * 0.12) }
+    w.con[c] = Contact { a: a.to_u32(), b: b.to_u32(), ma, mb, bias, mu: 0.48, n: rn, t: rt, s: rs }
+    w.n_con += 1
+    if n.y > 0.35 { w.bodies[a].sup = 1 }
+    if b != 0 && n.y < -0.35 { w.bodies[b].sup = 1 }
+    if floor {
+        if w.bodies[a].touch == 0 { w.bodies[a].hit = maxf(w.bodies[a].hit, vn) }
+        w.bodies[a].touch |= 2
+    }
+}
+
+/// Clip the incident face against the reference face and keep up to four corners.
+/// `flip`: the reference box belongs to `b`.
+fn Sim.face(mut w: Sim, a: u64, b: u64, r: Shape, k: Shape, axis: u32, nr: math.Vec3, flip: bool, dt: f32) {
+    let u = r.ay
+    let v = r.az
+    let hu: f32 = r.h.y
+    let hv: f32 = r.h.z
+    let hn: f32 = r.h.x
+    if axis == 1 { u = r.az; v = r.ax; hu = r.h.z; hv = r.h.x; hn = r.h.y }
+    if axis == 2 { u = r.ax; v = r.ay; hu = r.h.x; hv = r.h.y; hn = r.h.z }
+    let dx: f32 = nr.dot(k.ax)
+    let dy: f32 = nr.dot(k.ay)
+    let dz: f32 = nr.dot(k.az)
+    // The incident face looks back at the reference one.
+    let c = k.c
+    let e = k.ay.scale(k.h.y)
+    let f = k.az.scale(k.h.z)
+    if absf(dx) >= absf(dy) && absf(dx) >= absf(dz) {
+        c = mad(c, k.ax, if dx > 0.0 { -k.h.x } else { k.h.x })
+    } else if absf(dy) >= absf(dz) {
+        c = mad(c, k.ay, if dy > 0.0 { -k.h.y } else { k.h.y })
+        e = k.az.scale(k.h.z)
+        f = k.ax.scale(k.h.x)
+    } else {
+        c = mad(c, k.az, if dz > 0.0 { -k.h.z } else { k.h.z })
+        e = k.ax.scale(k.h.x)
+        f = k.ay.scale(k.h.y)
+    }
+    let o = c.sub(r.c)
+    let cc = v3(o.dot(u), o.dot(v), hn - o.dot(nr))
+    let ee = v3(e.dot(u), e.dot(v), -e.dot(nr))
+    let ff = v3(f.dot(u), f.dot(v), -f.dot(nr))
+    w.poly[0] = cc.add(ee).add(ff)
+    w.poly[1] = cc.sub(ee).add(ff)
+    w.poly[2] = cc.sub(ee).sub(ff)
+    w.poly[3] = cc.add(ee).sub(ff)
+    let n: u64 = 4
+    for side in 0..4u32 {
+        let s: f32 = if side & 1 == 0 { 1.0 } else { -1.0 }
+        let lim: f32 = if side < 2 { hu } else { hv }
+        let m: u64 = 0
+        if n == 0 { return }
+        let prev: math.Vec3 = w.poly[n - 1]
+        let pd: f32 = s * (if side < 2 { prev.x } else { prev.y }) - lim
+        for i in 0..n {
+            let cur: math.Vec3 = w.poly[i]
+            let cd: f32 = s * (if side < 2 { cur.x } else { cur.y }) - lim
+            if (pd <= 0.0) != (cd <= 0.0) {
+                w.tmp[m] = mad(prev, cur.sub(prev), pd / (pd - cd))
+                m += 1
+            }
+            if cd <= 0.0 { w.tmp[m] = cur; m += 1 }
+            prev = cur
+            pd = cd
+        }
+        for i in 0..m { w.poly[i] = w.tmp[i] }
+        n = m
+    }
+    // Four extreme corners carry the face; the rest only cost time.
+    let m: u64 = 0
+    for i in 0..n { if w.poly[i].z > 0.0 { w.poly[m] = w.poly[i]; m += 1 } }
+    let mask: u32 = (1u32 << m.to_u32()) - 1
+    if m > 4 {
+        mask = 0
+        for side in 0..4u32 {
+            let best: f32 = -1.0e9
+            let pick: u64 = 0
+            for i in 0..m {
+                let g: math.Vec3 = w.poly[i]
+                let d: f32 = if side == 0 { g.x + g.y } else if side == 1 { -g.x - g.y } else if side == 2 { g.x - g.y } else { g.y - g.x }
+                if d > best { best = d; pick = i }
+            }
+            mask |= 1u32 << pick.to_u32()
+        }
+    }
+    let out = if flip { nr.scale(-1.0) } else { nr }
+    for i in 0..m {
+        if mask & (1u32 << i.to_u32()) == 0 { continue }
+        let g: math.Vec3 = w.poly[i]
+        let at = mad(mad(mad(r.c, u, g.x), v, g.y), nr, hn - g.z * 0.5)
+        w.touch(a, b, out, at, g.z, false, dt)
+    }
+}
+
+/// Separating axes for two boxes, then a face or an edge contact.
+fn Sim.boxes(mut w: Sim, a: u64, b: u64, p: Shape, k: Shape, dt: f32) {
+    let d = k.c.sub(p.c)
+    let r00: f32 = p.ax.dot(k.ax); let r01: f32 = p.ax.dot(k.ay); let r02: f32 = p.ax.dot(k.az)
+    let r10: f32 = p.ay.dot(k.ax); let r11: f32 = p.ay.dot(k.ay); let r12: f32 = p.ay.dot(k.az)
+    let r20: f32 = p.az.dot(k.ax); let r21: f32 = p.az.dot(k.ay); let r22: f32 = p.az.dot(k.az)
+    let ta = v3(d.dot(p.ax), d.dot(p.ay), d.dot(p.az))
+    let tb = v3(d.dot(k.ax), d.dot(k.ay), d.dot(k.az))
+    let best: f32 = p.h.x + absf(r00) * k.h.x + absf(r01) * k.h.y + absf(r02) * k.h.z - absf(ta.x)
+    if best <= 0.0 { return }
+    let which: u32 = 0
+    let g: f32 = p.h.y + absf(r10) * k.h.x + absf(r11) * k.h.y + absf(r12) * k.h.z - absf(ta.y)
+    if g <= 0.0 { return }
+    if g < best { best = g; which = 1 }
+    g = p.h.z + absf(r20) * k.h.x + absf(r21) * k.h.y + absf(r22) * k.h.z - absf(ta.z)
+    if g <= 0.0 { return }
+    if g < best { best = g; which = 2 }
+    g = k.h.x + absf(r00) * p.h.x + absf(r10) * p.h.y + absf(r20) * p.h.z - absf(tb.x)
+    if g <= 0.0 { return }
+    if g < best * 0.98 - 0.01 { best = g; which = 3 }
+    g = k.h.y + absf(r01) * p.h.x + absf(r11) * p.h.y + absf(r21) * p.h.z - absf(tb.y)
+    if g <= 0.0 { return }
+    if g < best * 0.98 - 0.01 { best = g; which = 4 }
+    g = k.h.z + absf(r02) * p.h.x + absf(r12) * p.h.y + absf(r22) * p.h.z - absf(tb.z)
+    if g <= 0.0 { return }
+    if g < best * 0.98 - 0.01 { best = g; which = 5 }
+    let edge = v3(0.0, 0.0, 0.0)
+    for i in 0..3u32 {
+        let ea = if i == 0 { p.ax } else if i == 1 { p.ay } else { p.az }
+        for j in 0..3u32 {
+            let eb = if j == 0 { k.ax } else if j == 1 { k.ay } else { k.az }
+            let n = ea.cross(eb)
+            let l2: f32 = n.dot(n)
+            if l2 < 0.01 { continue }
+            n = n.scale(1.0 / std.f32.sqrt(l2))
+            let ha: f32 = absf(n.dot(p.ax)) * p.h.x + absf(n.dot(p.ay)) * p.h.y + absf(n.dot(p.az)) * p.h.z
+            let hb: f32 = absf(n.dot(k.ax)) * k.h.x + absf(n.dot(k.ay)) * k.h.y + absf(n.dot(k.az)) * k.h.z
+            let t: f32 = d.dot(n)
+            g = ha + hb - absf(t)
+            if g <= 0.0 { return }
+            if g < best * 0.95 - 0.01 { best = g; which = 6 + i * 3 + j; edge = if t < 0.0 { n.scale(-1.0) } else { n } }
+        }
+    }
+    if which < 3 {
+        let n = if which == 0 { p.ax } else if which == 1 { p.ay } else { p.az }
+        let s: f32 = if which == 0 { ta.x } else if which == 1 { ta.y } else { ta.z }
+        w.face(a, b, p, k, which, if s < 0.0 { n.scale(-1.0) } else { n }, false, dt)
+        return
+    }
+    if which < 6 {
+        let n = if which == 3 { k.ax } else if which == 4 { k.ay } else { k.az }
+        let s: f32 = if which == 3 { tb.x } else if which == 4 { tb.y } else { tb.z }
+        w.face(a, b, k, p, which - 3, if s > 0.0 { n.scale(-1.0) } else { n }, true, dt)
+        return
+    }
+    // Closest points of the two supporting edges.
+    let i: u32 = (which - 6) / 3
+    let j: u32 = (which - 6) % 3
+    let pa = p.c
+    let pb = k.c
+    if i != 0 { pa = mad(pa, p.ax, if edge.dot(p.ax) > 0.0 { p.h.x } else { -p.h.x }) }
+    if i != 1 { pa = mad(pa, p.ay, if edge.dot(p.ay) > 0.0 { p.h.y } else { -p.h.y }) }
+    if i != 2 { pa = mad(pa, p.az, if edge.dot(p.az) > 0.0 { p.h.z } else { -p.h.z }) }
+    if j != 0 { pb = mad(pb, k.ax, if edge.dot(k.ax) > 0.0 { -k.h.x } else { k.h.x }) }
+    if j != 1 { pb = mad(pb, k.ay, if edge.dot(k.ay) > 0.0 { -k.h.y } else { k.h.y }) }
+    if j != 2 { pb = mad(pb, k.az, if edge.dot(k.az) > 0.0 { -k.h.z } else { k.h.z }) }
+    let ea = if i == 0 { p.ax } else if i == 1 { p.ay } else { p.az }
+    let eb = if j == 0 { k.ax } else if j == 1 { k.ay } else { k.az }
+    let o = pb.sub(pa)
+    let m: f32 = ea.dot(eb)
+    let den: f32 = maxf(1.0 - m * m, 0.0001)
+    let s: f32 = (o.dot(ea) - m * o.dot(eb)) / den
+    let t: f32 = (m * o.dot(ea) - o.dot(eb)) / den
+    let at = mad(pa, ea, s).add(mad(pb, eb, t)).scale(0.5)
+    w.touch(a, b, edge, at, best, false, dt)
+}
+
+fn Sim.sweep(mut w: Sim, dt: f32) {
+    // Yesterday's order is nearly right, so an insertion sort is nearly free.
+    let n: u64 = 0
+    for i in 0..w.n_ord.to_u64() {
+        let b: u32 = w.order[i]
+        if w.bodies[b.to_u64()].state != OUT { w.order[n] = b; n += 1; w.bodies[b.to_u64()].touch |= 8 }
+    }
+    for i in 1..w.n_body.to_u64() {
+        if w.bodies[i].state != OUT && w.bodies[i].touch & 8 == 0 { w.order[n] = i.to_u32(); n += 1 }
+        w.bodies[i].touch &= 7
+    }
+    w.n_ord = n.to_u32()
+    for i in 1..n {
+        let b: u32 = w.order[i]
+        let x: f32 = w.span[b.to_u64()].lo.x
+        let j: u64 = i
+        while j > 0 && w.span[w.order[j - 1].to_u64()].lo.x > x { w.order[j] = w.order[j - 1]; j -= 1 }
+        w.order[j] = b
+    }
+    for i in 0..n {
+        let a: u64 = w.order[i].to_u64()
+        let sa: Span = w.span[a]
+        let ga: u32 = w.bodies[a].group
+        let live: bool = w.bodies[a].state == AWAKE
+        for j in i + 1..n {
+            let b: u64 = w.order[j].to_u64()
+            if w.span[b].lo.x > sa.hi.x { break }
+            if w.span[b].lo.y > sa.hi.y || w.span[b].hi.y < sa.lo.y || w.span[b].lo.z > sa.hi.z || w.span[b].hi.z < sa.lo.z { continue }
+            if w.bodies[b].group != ga || (!live && w.bodies[b].state != AWAKE) { continue }
+            let a0: u64 = w.bodies[a].s0.to_u64()
+            let b0: u64 = w.bodies[b].s0.to_u64()
+            for p in a0..a0 + w.bodies[a].sn.to_u64() {
+                for k in b0..b0 + w.bodies[b].sn.to_u64() { w.boxes(a, b, w.shapes[p], w.shapes[k], dt) }
+            }
+        }
+    }
+}
+
+fn Sim.scenery(mut w: Sim, a: u64, dt: f32) {
+    let s: Span = w.span[a]
+    let g: u32 = w.bodies[a].group
+    let s0: u64 = w.bodies[a].s0.to_u64()
+    let s1: u64 = s0 + w.bodies[a].sn.to_u64()
+    for i in 0..w.n_fix.to_u64() {
+        if w.fixed[i].on == 0 || w.fixed[i].group != g { continue }
+        let f: Fixed = w.fixed[i]
+        if f.kind == 0 {
+            if s.lo.x > f.c.x + f.h.x || s.hi.x < f.c.x - f.h.x || s.lo.y > f.c.y + f.reach || s.hi.y < f.c.y - f.reach { continue }
+            let box = Shape { o: f.c, ca: 1.0, sa: 0.0, h: f.h, c: f.c, ax: f.ax, ay: f.ay, az: f.az }
+            for p in s0..s1 { w.boxes(a, 0, w.shapes[p], box, dt) }
+            continue
+        }
+        // Nearest corner of the bounds first: most tiles touch no plane at all.
+        let n = f.ax
+        let near = v3(if n.x > 0.0 { s.lo.x } else { s.hi.x }, if n.y > 0.0 { s.lo.y } else { s.hi.y }, if n.z > 0.0 { s.lo.z } else { s.hi.z })
+        if near.sub(f.c).dot(n) >= 0.0 { continue }
+        for p in s0..s1 {
+            let k: Shape = w.shapes[p]
+            for c in 0..8u32 {
+                let at = mad(mad(mad(k.c, k.ax, if c & 1 == 0 { k.h.x } else { -k.h.x }), k.ay, if c & 2 == 0 { k.h.y } else { -k.h.y }), k.az, if c & 4 == 0 { k.h.z } else { -k.h.z })
+                let gap: f32 = at.sub(f.c).dot(n)
+                if gap < 0.0 { w.touch(a, 0, n.scale(-1.0), at, -gap, f.floor != 0, dt) }
+            }
+        }
+    }
+}
+
+@inline fn Sim.push(mut w: Sim, a: u64, b: u64, ma: f32, mb: f32, r: Row, j: f32) {
+    if ma > 0.0 {
+        w.bodies[a].v = mad(w.bodies[a].v, r.d, -j * ma)
+        w.bodies[a].w = mad(w.bodies[a].w, r.ia, -j)
+    }
+    if mb > 0.0 {
+        w.bodies[b].v = mad(w.bodies[b].v, r.d, j * mb)
+        w.bodies[b].w = mad(w.bodies[b].w, r.ib, j)
+    }
+}
+
+fn Sim.solve(mut w: Sim) {
+    for _it in 0..w.iters {
+        for c in 0..w.n_con.to_u64() {
+            let a: u64 = w.con[c].a.to_u64()
+            let b: u64 = w.con[c].b.to_u64()
+            let ma: f32 = w.con[c].ma
+            let mb: f32 = w.con[c].mb
+            let n: Row = w.con[c].n
+            let jn: f32 = maxf(0.0, n.j + (w.rate(a, b, n) + w.con[c].bias) * n.k)
+            w.con[c].n.j = jn
+            w.push(a, b, ma, mb, n, jn - n.j)
+            let cap: f32 = jn * w.con[c].mu
+            let t: Row = w.con[c].t
+            let jt: f32 = maxf(-cap, minf(cap, t.j + w.rate(a, b, t) * t.k))
+            w.con[c].t.j = jt
+            w.push(a, b, ma, mb, t, jt - t.j)
+            let s: Row = w.con[c].s
+            let js: f32 = maxf(-cap, minf(cap, s.j + w.rate(a, b, s) * s.k))
+            w.con[c].s.j = js
+            w.push(a, b, ma, mb, s, js - s.j)
+        }
+    }
+}
+
+pub fn Sim.step(mut w: Sim, dt: f32) {
+    w.n_con = 0
+    for i in 1..w.n_body.to_u64() {
+        if w.bodies[i].state == OUT { continue }
+        w.bodies[i].hit = 0.0
+        w.bodies[i].sup = 0
+        if w.bodies[i].state == AWAKE {
+            w.bodies[i].v = w.bodies[i].v.scale(1.0 - w.bodies[i].lin * dt)
+            w.bodies[i].w = w.bodies[i].w.scale(1.0 - w.bodies[i].ang * dt)
+            w.bodies[i].v.y += w.gravity * dt
+        }
+        w.pose(i)
+    }
+    w.sweep(dt)
+    for i in 1..w.n_body.to_u64() { if w.bodies[i].state == AWAKE { w.scenery(i, dt) } }
+    w.solve()
+    for i in 1..w.n_body.to_u64() {
+        // Bit 1 is this step's floor contact; bit 0 is last step's.
+        w.bodies[i].touch = (w.bodies[i].touch >> 1) & 1
+        if w.bodies[i].state != AWAKE { continue }
+        let v: math.Vec3 = w.bodies[i].v
+        let s: math.Vec3 = w.bodies[i].w
+        w.bodies[i].p = mad(w.bodies[i].p, v, dt)
+        w.bodies[i].q = w.bodies[i].q.integrate(s, dt)
+        if v.dot(v) + s.dot(s) < 225.0 {
+            w.bodies[i].idle += dt
+            if w.bodies[i].idle > 0.3 { w.bodies[i].state = ASLEEP }
+        } else { w.bodies[i].idle = 0.0 }
+    }
+}
+
+@export("bk_size")
+pub fn size() -> u32 { std.mem.size_of<Sim>().to_u32() }
+@export("bk_step")
+pub fn step(mut ws: [Sim], dt: f32) { ws[0].step(dt) }
+@export("bk_root")
+pub fn root(mut ws: [Sim]) -> u32 { step(mut ws, 0.016); size() }

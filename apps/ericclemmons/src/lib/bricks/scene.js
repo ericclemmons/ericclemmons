@@ -9,7 +9,7 @@ let rebuilding = false
 try {
   const [T, C, {default: assets}, {default: ldraw}] = await Promise.all([
     import('three'),
-    import('./vendor/cannon-es.js'),
+    import('./physics.js').then(m => m.loadPhysics()),
     import('./logos.json'),
     import('./ldraw.json'),
   ])
@@ -62,11 +62,7 @@ try {
   }
 
   const world = new C.World({ gravity: new C.Vec3(0, 950, 0), allowSleep: true })
-  world.broadphase = new C.SAPBroadphase(world)
-  world.broadphase.axisIndex = 1
   world.solver.iterations = 5
-  world.defaultContactMaterial.friction = .48
-  world.defaultContactMaterial.restitution = .12
   let boundaries = [], frame = 0, last = 0, drag = null, layoutDirty = true, returning = 0
   const pointer = { x: innerWidth / 2, y: innerHeight / 2, active: false }
   function textLedges(group) {
@@ -590,7 +586,6 @@ try {
       if (g.ceiling.position.y === scrollY) continue
       g.ceiling.position.y = scrollY
       g.ceiling.aabbNeedsUpdate = true
-      world.broadphase.dirty = true
     }
     layoutDirty = false
   }
@@ -736,16 +731,11 @@ try {
       // Don't double the solver work to catch up after an already slow frame.
       world.step(1 / 60, dt, 1)
       // Support can be a floor, a line of text, or another tile in the pile.
-      const supported = new Set()
-      for (const contact of world.contacts) {
-        if (contact.ni.y > .35 && contact.bi.brick) supported.add(contact.bi.brick)
-        if (contact.ni.y < -.35 && contact.bj.brick) supported.add(contact.bj.brick)
-      }
       for (const p of loose) {
         const body = p.body
         if (!p.group.visible || body.sleepState === C.Body.SLEEPING) continue
         const age = now - p.kickedAt
-        const resting = supported.has(p)
+        const resting = world.supports(body)
         const slow = body.velocity.lengthSquared() < 500 && body.angularVelocity.lengthSquared() < 9
         p.quiet = resting && slow ? (p.quiet || 0) + dt : 0
         // Damp contact chatter, then put supported tiles to bed. A deliberate
@@ -819,16 +809,12 @@ try {
     b.quaternion.set(-p.group.q.x, p.group.q.y, -p.group.q.z, p.group.q.w)
     b.velocity.set(dx, dy, (Math.random() - .5) * 20)
     b.angularVelocity.set((Math.random() - .5) * 3, (Math.random() - .5) * 3, (Math.random() - .5) * 5)
-    b.addEventListener('collide', event => {
-      if (!p.group.visible || (event.body.mass > 0 && b.id > event.body.id)) return
+    b.onFloorHit = speed => {
       const now = performance.now()
-      if (event.body.textLedge) stage.dataset.textContacts = String(+(stage.dataset.textContacts || 0) + 1)
-      if (!event.body.sectionFloor) return
-      const speed = Math.abs(event.contact.getImpactVelocityAlongNormal())
-      if (speed < 65 || now - (p.lastSound || -Infinity) < 90) return
+      if (!p.group.visible || speed < 65 || now - (p.lastSound || -Infinity) < 90) return
       p.lastSound = now
       brickAudio.impact(speed, p.nx * p.ny, b.position.x / innerWidth)
-    })
+    }
     b.brick = p; p.kickedAt = performance.now(); p.quiet = 0
     p.settled = false; p.settleElapsed = 0; p.settleBudget = null
     if (p.group.visible) world.addBody(b); p.body = b; p.group.zone.disabled = false; loose.push(p)
@@ -901,7 +887,7 @@ try {
         }
         returning++
       }
-      world.removeBody(p.body); p.body = null
+      p.body.dispose(); p.body = null
     }
     for (let i = loose.length - 1; i >= 0; i--) if (!loose[i].body) loose.splice(i, 1)
     layoutDirty = true; rebuilding = true
@@ -1043,7 +1029,12 @@ try {
     if (next !== dark) { dark = next; applyTheme() }
   }).observe(document.documentElement, {attributes:true, attributeFilter:['class']})
   applyTheme()
-  bounds(); lightStudio(); layout(); paint(); document.body.classList.add('bricks-ready'); for (const g of groups) g.el.disabled = false
+  bounds(); lightStudio(); layout(); paint()
+  // Compile the recess shader now; otherwise the first scatter stalls on it.
+  for (const g of groups) g.recess.visible = true
+  renderer.compile(scene, camera)
+  for (const g of groups) g.recess.visible = false
+  document.body.classList.add('bricks-ready'); for (const g of groups) g.el.disabled = false
   status.textContent = ''
 } catch (error) {
   document.body.classList.add('bricks-unavailable')
