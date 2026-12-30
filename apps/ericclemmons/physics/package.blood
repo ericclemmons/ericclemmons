@@ -1,0 +1,10 @@
+/// Brick physics for the homepage, compiled to wasm32.
+Package {
+    name: "bricks"
+    version: "0.1.0"
+    src: "."
+    entry: "brick.root"
+    caps: []
+    ffi: Ffi { symbols: ["bk_*"] }
+    deps: [Dep { name: "math", source: .Blood }]
+}
