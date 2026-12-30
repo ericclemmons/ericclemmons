@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "astro dev",
     "build": "astro build",
-    "build:physics": "physics/build.sh",
+    "build:bricks": "node bricks/bake.mjs",
+    "build:physics": "bricks/build-physics.sh",
     "lint": "astro check",
     "preview": "wrangler dev"
   },
@@ -27,14 +28,13 @@
     "sharp": "^0.34.5",
     "sonner": "^2.0.7",
     "tailwindcss": "^4.3.0",
-    "three": "^0.184.0",
     "timeago.js": "^4.0.2"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.9",
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
-    "@types/three": "^0.184.1",
+    "three": "^0.184.0",
     "typescript": "^6.0.3",
     "wrangler": "^4.92.0"
   }

@@ -1,4 +1,8 @@
 import { createBrickAudio } from './audio.js'
+import { clamp, facing, lerp, rotate, slerp } from './math.js'
+import { PALETTES } from './palettes.js'
+import { loadPhysics } from './physics.js'
+import { createRenderer } from './render.js'
 
 // Loaded only when the homepage sculpture approaches the viewport.
 export async function initBricks(root) {
@@ -7,60 +11,14 @@ const stage = root.querySelector('[data-brick-stage]')
 const status = root.querySelector('[data-brick-status]')
 let rebuilding = false
 try {
-  const [T, C, {default: assets}, {default: ldraw}] = await Promise.all([
-    import('three'),
-    import('./physics.js').then(m => m.loadPhysics()),
-    import('./logos.json'),
-    import('./ldraw.json'),
-  ])
+  const [C, {default: models}] = await Promise.all([loadPhysics(), import('./models.json')])
   await document.fonts.ready
-  const groups = [], pieces = [], loose = [], batches = new Map()
+  const groups = [], pieces = [], loose = []
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
-  const palettes = {
-    name: [0xffd500], cloudflare: [0xff8b00],
-    testdriver: [0xb0ce31, 0x29302c, 0xf4f1e5], honor: [0xedb42e],
-    stripe: [0x8b80cd], aws: [0x344650, 0xe8a035],
-    starbucks: [0x16654e, 0xf0eee2], higher: [0xe54937, 0xbcb4ab],
-    whitefence: [0x1682b0, 0x7b9d56],
-  }
-  const scene = new T.Scene()
-  const camera = new T.OrthographicCamera(0, innerWidth, innerHeight, 0, .1, 3000)
-  camera.position.z = 1200
   const viewSlope = .28
-  function updateCamera(top = innerHeight, bottom = 0) {
-    camera.right = innerWidth; camera.top = top; camera.bottom = bottom
-    camera.updateProjectionMatrix()
-    // Oblique view from above: depth is visible on each section's ground plane.
-    camera.projectionMatrix.elements[9] = -viewSlope * camera.projectionMatrix.elements[5]
-    camera.projectionMatrix.elements[13] += camera.projectionMatrix.elements[9] * camera.position.z
-    camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert()
-  }
-  updateCamera()
-  const renderer = new T.WebGLRenderer({ antialias: true, alpha: true })
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5))
-  renderer.setSize(innerWidth, innerHeight)
-  renderer.toneMapping = T.ACESFilmicToneMapping
-  renderer.toneMappingExposure = 1.0
-  renderer.shadowMap.enabled = false
-  renderer.info.autoReset = false
   // One offscreen WebGL renderer feeds canvases anchored in the document.
   // Browser scrolling moves their last complete frames without waiting for JS.
   const stagePadding = 64
-  const ambient = new T.AmbientLight(0xffffff, .7)
-  scene.add(ambient)
-  const sun = new T.DirectionalLight(0xffffff, 2.0)
-  sun.castShadow = false
-  scene.add(sun, sun.target)
-  const fill = new T.DirectionalLight(0xffffff, 1.8)
-  fill.position.set(innerWidth + 400, 300, 700)
-  scene.add(fill)
-  function lightStudio() {
-    sun.position.set(innerWidth * .15 - 400, innerHeight + 500, -450)
-    sun.target.position.set(innerWidth / 2, innerHeight / 2, 0)
-    fill.position.set(innerWidth * .6, innerHeight * .8, 1100)
-
-  }
-
   const world = new C.World({ gravity: new C.Vec3(0, 950, 0), allowSleep: true })
   world.solver.iterations = 5
   let boundaries = [], frame = 0, last = 0, drag = null, layoutDirty = true, returning = 0
@@ -109,7 +67,7 @@ try {
         if (old && (old.width !== r.width || old.left !== r.left)) {
           const mapX = x => r.left + (x - old.left) / old.width * r.width
           const margin = p.s * Math.max(p.nx, p.ny) / 2 + 2
-          p.body.position.x = T.MathUtils.clamp(mapX(p.body.position.x), r.left + margin, r.right - margin)
+          p.body.position.x = clamp(mapX(p.body.position.x), r.left + margin, r.right - margin)
         }
         p.body.aabbNeedsUpdate = true
       }
@@ -149,19 +107,6 @@ try {
     }
     for (const body of boundaries) if (body.sectionGroup.visible) world.addBody(body)
     stage.dataset.textColliders = String(boundaries.filter(body => body.textLedge).length)
-  }
-  function nearestColor(rgb, palette) {
-    let best = palette[0], distance = Infinity
-    for (const c of palette) {
-      const d = ((rgb >> 16) - (c >> 16)) ** 2 + (((rgb >> 8) & 255) - ((c >> 8) & 255)) ** 2 + ((rgb & 255) - (c & 255)) ** 2
-      if (d < distance) { best = c; distance = d }
-    }
-    return best
-  }
-  function trim(data) {
-    const xs = data.cells.map(c => c[0]), ys = data.cells.map(c => c[1])
-    const left = Math.min(...xs), top = Math.min(...ys)
-    return { ...data, corners: (data.corners || []).map(c => ({...c,cx:c.cx-left,cy:c.cy-top})), w: Math.max(...xs) - left + 1, h: Math.max(...ys) - top + 1, cells: data.cells.map(([x, y, c]) => [x - left, y - top, c]) }
   }
   function nameGrid() {
     // Draw lettering on the stud grid itself. Straight runs and consistent
@@ -213,10 +158,14 @@ try {
       }
     }
     const {data}=ctx.getImageData(0,0,canvas.width,canvas.height),cells=[]
-    for(let y=0;y<canvas.height;y++)for(let x=0;x<canvas.width;x++)if(data[(y*canvas.width+x)*4+3]>150)cells.push([x,y,0xffd500])
-    return trim({cells,corners})
+    for(let y=0;y<canvas.height;y++)for(let x=0;x<canvas.width;x++)if(data[(y*canvas.width+x)*4+3]>150)cells.push([x,y,PALETTES.name[0]])
+    const left=Math.min(...cells.map(c=>c[0])),top=Math.min(...cells.map(c=>c[1]))
+    return {cells:cells.map(([x,y,c])=>[x-left,y-top,c]),corners:corners.map(c=>({...c,cx:c.cx-left,cy:c.cy-top}))}
   }
-  assets.name = nameGrid()
+  // Rows of digits: 0 is empty, anything else is 1 + a palette index.
+  function logoGrid(key) {
+    return {cells:models.logos[key].flatMap((row,y)=>[...row].flatMap((n,x)=>+n?[[x,y,PALETTES[key][n-1]]]:[]))}
+  }
 
   // A mixed inventory of studless tiles forms the continuous front surface.
   const faceInventory = [[4, 2], [2, 4], [3, 2], [2, 3], [2, 2], [4, 1], [1, 4], [3, 1], [1, 3], [2, 1], [1, 2], [1, 1]]
@@ -224,19 +173,15 @@ try {
   function addPiece(group,nx,ny,x,y,color,backing=false,curveRadius=0,curveAngle=0) {
       const p = { id: pieces.length, group, nx, ny, x, y, depth: 1.2, localZ: backing ? -.8 : 0, color, backing, curveRadius, curveAngle, body: null, s: 1, px: 0, py: 0, pz: 0 }
       pieces.push(p); group.ids.push(p.id)
-      const key = group.key + (curveRadius ? '-curve'+curveRadius+'-'+curveAngle : '') + '-' + nx + 'x' + ny + (backing ? '-plate' : '-brick')
-      if (!batches.has(key)) batches.set(key, { group, nx, ny, curveRadius, curveAngle, depth: p.depth, ids: [] })
-      const batch = batches.get(key)
-      p.slot = batch.ids.length; p.batch = batch; batch.ids.push(p.id)
   }
   function tile(group, backing) {
-    const grid = new Map(group.data.cells.map(([x, y, c]) => [x + ',' + y, backing ? palettes[group.key][0] : c]))
+    const grid = new Map(group.data.cells.map(([x, y, c]) => [x + ',' + y, backing ? PALETTES[group.key][0] : c]))
     for(const corner of group.data.corners || []) {
       const {cx,cy,sx,sy}=corner
       const left=sx<0?cx-4:cx,top=sy<0?cy-4:cy
       for(let y=top;y<top+4;y++)for(let x=left;x<left+4;x++)grid.delete(x+','+y)
       const angle=sx>0?(sy<0?0:3): (sy<0?1:2)
-      for(const radius of [4,3,2,1])addPiece(group,radius,radius,cx+sx*radius/2,cy+sy*radius/2,palettes[group.key][0],false,radius,angle)
+      for(const radius of [4,3,2,1])addPiece(group,radius,radius,cx+sx*radius/2,cy+sy*radius/2,PALETTES[group.key][0],false,radius,angle)
     }
     const cells = [...group.data.cells].sort((a, b) => backing ? b[1] - a[1] || b[0] - a[0] : a[1] - b[1] || a[0] - b[0])
     const inventory = backing ? backingInventory : faceInventory
@@ -259,9 +204,9 @@ try {
     }
   }
   for (const el of document.querySelectorAll('[data-model]')) {
-    const key = el.dataset.model, data = trim(assets[key])
-    data.cells = data.cells.map(([x, y, c]) => [x, y, nearestColor(c, palettes[key])])
-    const group = { key, el, data, ids: [], rect: null, scale: 1, q: new T.Quaternion(), facing: { x: 0, y: 0, tx: 0, ty: 0 }, section: el.closest(key === "name" ? ".hero" : ".role") }
+    const key = el.dataset.model, data = key === 'name' ? nameGrid() : logoGrid(key)
+    data.w = Math.max(...data.cells.map(c => c[0])) + 1; data.h = Math.max(...data.cells.map(c => c[1])) + 1
+    const group = { key, el, data, ids: [], rect: null, scale: 1, q: facing(0, 0), facing: { x: 0, y: 0, tx: 0, ty: 0 }, section: el.closest(key === "name" ? ".hero" : ".role") }
     const canvas = document.createElement('canvas')
     canvas.className = 'row-stage'; canvas.setAttribute('aria-hidden', 'true')
     canvas.dataset.modelCanvas = key
@@ -270,68 +215,10 @@ try {
     groups.push(group); tile(group, false)
   }
 
-  // Official LDraw studless tiles, with 3× tile body depth for a more tangible rotating profile.
-  // The embedded MPD contains every dependency: no runtime part-file requests.
-  const { LDrawLoader } = await import('three/examples/jsm/loaders/LDrawLoader.js')
-  const ldrawLoader = new LDrawLoader()
-  const libraryText = Object.entries(ldraw.files).map(([name, text]) => '0 FILE ' + (name.startsWith('s/') ? 'parts/' + name : name.startsWith('48/') ? 'p/' + name : name) + '\n' + text + '\n').join('')
-  const partNumbers = { '1x1': '3070b.dat', '2x1': '3069b.dat', '3x1': '63864.dat', '4x1': '2431.dat', '2x2': '3068b.dat', '3x2': '26603.dat', '4x2': '87079.dat', 'curve4':'27507.dat', 'curve3':'79393.dat', 'curve2':'27925.dat', 'curve1':'25269.dat' }
-  const partGeometry = new Map()
-  const ldrawTransform = new T.Matrix4().set(.05, 0, 0, 0, 0, 0, .05, 0, 0, -.15, 0, .6, 0, 0, 0, 1)
-  for (const [size, file] of Object.entries(partNumbers)) {
-    const mpd = '0 FILE model.ldr\n0 !LDRAW_ORG Model\n1 16 0 0 0 1 0 0 0 1 0 0 0 1 ' + file + '\n' + libraryText
-    // This pinned loader's promise API propagates parsing errors to the fallback.
-    const model = await ldrawLoader.partsCache.parseModel(mpd)
-    model.updateMatrixWorld(true)
-    const positions = [], normals = [], edges = []
-    model.traverse(node => {
-      if (!node.isMesh && (!node.isLineSegments || node.isConditionalLine)) return
-      let geometry = node.geometry.clone()
-      if (geometry.index) geometry = geometry.toNonIndexed()
-      geometry.applyMatrix4(node.matrixWorld).applyMatrix4(ldrawTransform)
-      const points = Array.from(geometry.attributes.position.array)
-      if (node.isMesh) { positions.push(...points); normals.push(...geometry.attributes.normal.array) }
-      else edges.push(...points)
-      geometry.dispose()
-    })
-    const faces = new T.BufferGeometry()
-    faces.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
-    faces.setAttribute('normal', new T.Float32BufferAttribute(normals, 3))
-    faces.computeBoundingBox()
-    if (!positions.length || faces.boundingBox.max.z < .59 || faces.boundingBox.max.z > .61 || faces.boundingBox.min.z > -.59) throw new Error('Incomplete LDraw geometry: ' + file)
-    const lines = new T.BufferGeometry()
-    lines.setAttribute('position', new T.Float32BufferAttribute(edges, 3))
-    if(size.startsWith('curve')) {
-      const radius=+size.slice(5),box=faces.boundingBox
-      const center=new T.Vector3();box.getCenter(center)
-      faces.translate(-center.x,-center.y,0);lines.translate(-center.x,-center.y,0)
-      // Normalize each official part to a +X/+Y quarter-circle. LDraw parts
-      // use different local origins/orientations, so locate the arc center.
-      const vertices=faces.attributes.position, candidates=[]
-      for(const cx of [-radius/2,radius/2])for(const cy of [-radius/2,radius/2]) {
-        let score=0
-        for(let i=0;i<vertices.count;i++)if(vertices.getZ(i)>.59&&Math.abs(Math.hypot(vertices.getX(i)-cx,vertices.getY(i)-cy)-radius)<.035)score++
-        candidates.push({cx,cy,score})
-      }
-      candidates.sort((a,b)=>b.score-a.score)
-      const arc=candidates[0],angle=arc.cx<0?(arc.cy<0?0:Math.PI/2):(arc.cy<0?-Math.PI/2:Math.PI)
-      faces.rotateZ(angle);lines.rotateZ(angle)
-    }
-    partGeometry.set(size, { faces, lines })
-  }
-  const edgeMaterial = new T.ShaderMaterial({
-    vertexShader: `attribute mat4 instanceMatrix;
-      void main() { gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.);
-        gl_Position.z -= .000005 * gl_Position.w; }`,
-    fragmentShader: `void main() { gl_FragColor = vec4(.22, .24, .23, .055); }`,
-    transparent: true, depthWrite: false,
-  })
-  const edgeMeshes = []
-  // One continuous recessed silhouette per sculpture, with no tile seams.
-  // The shallow guide shares the sculpture pose, just behind the tile backs.
+  // The recess behind each sculpture is one silhouette, just behind the tile backs.
   for (const g of groups) {
     const resolution = 8, padding = 2
-    const mask = document.createElement('canvas')
+    const mask = g.mask = document.createElement('canvas')
     mask.width = (g.data.w + padding * 2) * resolution
     mask.height = (g.data.h + padding * 2) * resolution
     const ctx = mask.getContext('2d')
@@ -341,166 +228,24 @@ try {
       ctx.save();ctx.translate((cx+padding)*resolution,(cy+padding)*resolution);ctx.scale(sx*resolution,sy*resolution)
       ctx.clearRect(0,0,4,4);ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(4,0);ctx.arc(0,0,4,0,Math.PI/2);ctx.closePath();ctx.fill();ctx.restore()
     }
-    const texture = new T.CanvasTexture(mask)
-    const insetMaterial = new T.ShaderMaterial({
-      uniforms: { dark: { value: 1 }, mask: { value: texture }, edgeStep: { value: new T.Vector2() } },
-      vertexShader: `varying vec2 maskUV;
-        void main() { maskUV = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`,
-      fragmentShader: `uniform float dark; uniform sampler2D mask; uniform vec2 edgeStep; varying vec2 maskUV;
-        void main() {
-          float coverage = texture2D(mask, maskUV).a;
-          if (coverage < .001) discard;
-          // Darken the whole socket by 5%, with a tight upper-left inner lip.
-          float left = 1. - texture2D(mask, maskUV - vec2(edgeStep.x, 0.)).a;
-          float right = 1. - texture2D(mask, maskUV + vec2(edgeStep.x, 0.)).a;
-          float top = 1. - texture2D(mask, maskUV + vec2(0., edgeStep.y)).a;
-          float bottom = 1. - texture2D(mask, maskUV - vec2(0., edgeStep.y)).a;
-          float edge = max(max(left, right), max(top, bottom));
-          vec2 inset = edgeStep * vec2(-1., 1.);
-          float shade = (1. - texture2D(mask, maskUV + inset * .75).a) * .5
-                      + (1. - texture2D(mask, maskUV + inset * 1.5).a) * .3
-                      + (1. - texture2D(mask, maskUV + inset * 2.25).a) * .2;
-          float shadowAlpha = .05 + shade * .18 + edge * .025;
-          float highlightAlpha = max(right, bottom) * (1. - shade) * mix(.08, .018, dark);
-          float alpha = highlightAlpha + shadowAlpha * (1. - highlightAlpha);
-          // Composite the faint lower-right reflection over the black inset.
-          gl_FragColor = vec4(vec3(highlightAlpha / alpha), coverage * alpha);
-        }`,
-      transparent: true, depthWrite: false,
-    })
-    g.recess = new T.Mesh(new T.PlaneGeometry(g.data.w + padding * 2, g.data.h + padding * 2), insetMaterial)
-    g.recess.frustumCulled = false; g.recess.visible = false
-    scene.add(g.recess)
   }
-  // A studio reflection strip gives the plastic a readable highlight.
-  const environmentCanvas = document.createElement('canvas')
-  environmentCanvas.width = 512; environmentCanvas.height = 256
-  const environmentContext = environmentCanvas.getContext('2d')
-  environmentContext.fillStyle = '#777777'; environmentContext.fillRect(0, 0, 512, 256)
-  const softbox = environmentContext.createLinearGradient(0, 0, 0, 256)
-  softbox.addColorStop(0, '#dddddd'); softbox.addColorStop(.45, '#969696'); softbox.addColorStop(1, '#555555')
-  environmentContext.fillStyle = softbox; environmentContext.fillRect(0, 0, 512, 256)
-  environmentContext.fillStyle = '#ffffff'; environmentContext.fillRect(70, 25, 65, 90)
-  environmentContext.fillStyle = '#e7e7e7'; environmentContext.fillRect(355, 35, 35, 115)
-  const environmentTexture = new T.CanvasTexture(environmentCanvas)
-  environmentTexture.mapping = T.EquirectangularReflectionMapping; environmentTexture.colorSpace = T.SRGBColorSpace
-  const pmrem = new T.PMREMGenerator(renderer), environment = pmrem.fromEquirectangular(environmentTexture)
-  scene.environment = environment.texture; environmentTexture.dispose(); pmrem.dispose()
-  const material = new T.MeshPhysicalMaterial({ roughness: .17, metalness: 0, clearcoat: .85, clearcoatRoughness: .12, ior: 1.46, envMapIntensity: 1.05, toneMapped: false })
-  // Rasterize the union of the real tile geometry, with opaque writes.
-  // Overlapping LEGO parts therefore never multiply the shadow's opacity.
-  const silhouetteScene = new T.Scene(), silhouetteMeshes = []
-  const silhouetteVertex = `
-    uniform float floorY;
-    varying float heightAboveFloor;
-    void main() {
-      vec4 world = modelMatrix * instanceMatrix * vec4(position, 1.);
-      float height = max(0., world.y - floorY);
-      heightAboveFloor = height;
-      // Broad overhead softbox: keep the footprint centered below its source.
-      world.z += height * .25;
-      world.y = floorY;
-      gl_Position = projectionMatrix * viewMatrix * world;
-    }`;
-  for (const g of groups) g.silhouetteMaterial = new T.ShaderMaterial({
-    uniforms: { floorY: { value: 0 } },
-    vertexShader: silhouetteVertex,
-    fragmentShader: `varying float heightAboveFloor;
-      void main() { gl_FragColor = vec4(clamp(heightAboveFloor / 700., 0., 1.), 0., 0., 1.); }`,
-    blending: T.NoBlending, side: T.DoubleSide,
-  })
-  const maskTarget = new T.WebGLRenderTarget(1, 1, { depthBuffer: true }), blurTarget = new T.WebGLRenderTarget(1, 1, { depthBuffer: false })
-  const postScene = new T.Scene(), postCamera = new T.Camera()
-  const fullscreenVertex = `varying vec2 texUV; void main() { texUV = uv; gl_Position = vec4(position.xy, 0., 1.); }`
-  const blurMaterial = new T.ShaderMaterial({
-    uniforms: { source: { value: null }, pixel: { value: new T.Vector2() }, axis: { value: new T.Vector2(1, 0) } },
-    vertexShader: fullscreenVertex,
-    fragmentShader: `
-      uniform sampler2D source;
-      uniform vec2 pixel;
-      uniform vec2 axis;
-      varying vec2 texUV;
-      void main() {
-        // Extend the height field across the silhouette edge before filtering.
-        // Even grounded bricks have a soft contact kernel; suspended ones diffuse further.
-        float height = texture2D(source, texUV).r;
-        for (int i = -2; i <= 2; i++) {
-          height = max(height, texture2D(source, texUV + pixel * vec2(float(i) * 24., 0.)).r);
-          height = max(height, texture2D(source, texUV + pixel * vec2(0., float(i) * 24.)).r);
-        }
-        float radius = 20.0 + height * 50.;
-        float alpha = 0.;
-        float total = 0.;
-        for (int i = -12; i <= 12; i++) {
-          float x = float(i);
-          float weight = exp(-x * x / 49.5);
-          alpha += texture2D(source, texUV + axis * pixel * x * radius / 12.).a * weight;
-          total += weight;
-        }
-        gl_FragColor = vec4(height, 0., 0., alpha / total);
-      }`,
-    depthTest: false, depthWrite: false, blending: T.NoBlending,
-  })
-  // Give thin ground footprints a small contact penumbra before the blur.
-  // This preserves a visible soft rim instead of averaging a narrow mask away.
-  const contactMaterial = new T.ShaderMaterial({
-    uniforms: { source: { value: maskTarget.texture }, pixel: blurMaterial.uniforms.pixel },
-    vertexShader: fullscreenVertex,
-    fragmentShader: `uniform sampler2D source; uniform vec2 pixel; varying vec2 texUV;
-      void main() {
-        float coverage = 0.; float height = 0.;
-        for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) {
-          vec4 sampleValue = texture2D(source, texUV + vec2(float(x), float(y)) * pixel * 2.4);
-          coverage = max(coverage, sampleValue.a); height = max(height, sampleValue.r);
-        }
-        gl_FragColor = vec4(height, 0., 0., coverage);
-      }`,
-    depthTest: false, depthWrite: false, blending: T.NoBlending,
-  })
-  const compositeMaterial = new T.ShaderMaterial({
-    uniforms: { source: { value: blurTarget.texture }, dark: { value: 1 } },
-    vertexShader: fullscreenVertex,
-    fragmentShader: `uniform sampler2D source; uniform float dark; varying vec2 texUV;
-      void main() { float coverage = texture2D(source, texUV).a;
-        gl_FragColor = vec4(mix(vec3(.32, .34, .32), vec3(.012, .016, .022), dark), coverage * mix(.28, .52, dark)); }`,
-    depthTest: false, depthWrite: false, transparent: true,
-  })
-  const postQuad = new T.Mesh(new T.PlaneGeometry(2, 2), blurMaterial)
-  postQuad.frustumCulled = false; postScene.add(postQuad)
-  function sizeShadows(height = innerHeight) {
-    const resolution = .75
-    maskTarget.setSize(Math.ceil(innerWidth * resolution), Math.ceil(height * resolution))
-    blurTarget.setSize(maskTarget.width, maskTarget.height)
-    blurMaterial.uniforms.pixel.value.set(1 / innerWidth, 1 / height)
+  const gfx = createRenderer(models, groups, pieces)
+  function lightStudio() {
+    gfx.aim([-innerWidth * .35 - 400, innerHeight / 2 + 500, -450], [innerWidth * .6, innerHeight * .8, 1100])
   }
   function renderRow(g) {
     const above = g.drawAbove || stagePadding
     const height = Math.ceil(g.box.height + above + stagePadding)
-    renderer.setSize(innerWidth, height, false)
-    sizeShadows(height)
-    const top = innerHeight - g.box.top + above
-    updateCamera(top, top - height)
-    g.silhouetteMaterial.uniforms.floorY.value = innerHeight - g.floorDoc + scrollY
-    for (const mesh of [...meshes, ...edgeMeshes, ...silhouetteMeshes]) mesh.visible = mesh.userData.group === g
-    for (const other of groups) other.recess.visible = other === g && other.el.dataset.recess === 'visible' 
-    renderer.setRenderTarget(maskTarget)
-    renderer.render(silhouetteScene, camera)
-    postQuad.material = contactMaterial
-    renderer.setRenderTarget(blurTarget); renderer.render(postScene, postCamera)
-    postQuad.material = blurMaterial
-    blurMaterial.uniforms.source.value = blurTarget.texture
-    blurMaterial.uniforms.axis.value.set(1, 0)
-    renderer.setRenderTarget(maskTarget); renderer.render(postScene, postCamera)
-    blurMaterial.uniforms.source.value = maskTarget.texture
-    blurMaterial.uniforms.axis.value.set(0, 1)
-    renderer.setRenderTarget(blurTarget); renderer.render(postScene, postCamera)
-    renderer.setRenderTarget(null)
-    postQuad.material = compositeMaterial
-    renderer.render(postScene, postCamera)
-    renderer.autoClear = false
-    renderer.render(scene, camera)
-    renderer.autoClear = true
-    const canvas = g.canvas, source = renderer.domElement
+    const top = innerHeight - g.box.top + above, back = rotate(g.q, 0, 0, -g.scale * .64)
+    gfx.draw(g, {
+      width: innerWidth, height, bottom: top - height, ratio: Math.min(devicePixelRatio, 1.5), slope: viewSlope,
+      floorY: innerHeight - g.floorDoc + scrollY,
+      recess: g.revealed && {
+        place: [g.cx + back.x, g.cy + g.lift + back.y, back.z, g.scale], spin: [g.q.x, g.q.y, g.q.z, g.q.w],
+        size: [g.data.w + 4, g.data.h + 4], edgeStep: [.65 / (g.scale * (g.data.w + 4)), .65 / (g.scale * (g.data.h + 4))],
+      },
+    })
+    const canvas = g.canvas, source = gfx.canvas
     canvas.style.top = -above + 'px'
     if (canvas.width !== source.width || canvas.height !== source.height) {
       canvas.width = source.width; canvas.height = source.height
@@ -511,7 +256,6 @@ try {
     canvas.dataset.frames = +(canvas.dataset.frames || 0) + 1
   }
   function drawScene(now) {
-    renderer.info.reset()
     for (const g of groups) {
       if (!g.visible && g.renderKey) continue
       const moving = (drag?.group === g && !drag.moved && !reducedMotion.matches) || g.ids.some(id => pieces[id].returning || (pieces[id].body && pieces[id].body.sleepState !== C.Body.SLEEPING))
@@ -535,38 +279,6 @@ try {
       renderRow(g); g.renderKey = key
     }
   }
-  sizeShadows()
-  const color = new T.Color(), meshes = []
-  for (const batch of batches.values()) {
-    const size = Math.max(batch.nx, batch.ny) + 'x' + Math.min(batch.nx, batch.ny)
-    const part = partGeometry.get(batch.curveRadius?'curve'+batch.curveRadius:size), geometry = part.faces.clone(), edges = part.lines.clone()
-    for (const shape of [geometry, edges]) {
-      if (batch.curveRadius) shape.rotateZ(batch.curveAngle*Math.PI/2)
-      else if (batch.nx < batch.ny) shape.rotateZ(Math.PI / 2)
-      shape.scale((batch.nx - .006) / batch.nx, (batch.ny - .006) / batch.ny, 1)
-    }
-    batch.bricks = new T.InstancedMesh(geometry, material, batch.ids.length)
-    const mesh = batch.bricks
-    mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
-    mesh.frustumCulled = false; mesh.userData.group = batch.group
-    scene.add(mesh); meshes.push(mesh)
-    const silhouette = new T.InstancedMesh(mesh.geometry, batch.group.silhouetteMaterial, mesh.count)
-    silhouette.instanceMatrix = mesh.instanceMatrix
-    silhouette.frustumCulled = false; silhouette.userData.group = batch.group
-    silhouetteScene.add(silhouette); silhouetteMeshes.push(silhouette)
-    const edgeGeometry = new T.InstancedBufferGeometry()
-    edgeGeometry.setAttribute('position', edges.attributes.position)
-    edgeGeometry.setAttribute('instanceMatrix', mesh.instanceMatrix)
-    edgeGeometry.instanceCount = batch.ids.length
-    const lines = new T.LineSegments(edgeGeometry, edgeMaterial)
-    lines.frustumCulled = false; lines.userData.group = batch.group
-    scene.add(lines); edgeMeshes.push(lines)
-    for (const id of batch.ids) {
-      const p = pieces[id]
-      color.setHex(p.color); batch.bricks.setColorAt(p.slot, color)
-    }
-  }
-  const dummy = new T.Object3D(), q = new T.Quaternion(), v = new T.Vector3(), euler = new T.Euler()
   function layout() {
     for (const g of groups) {
       g.rect = g.el.getBoundingClientRect()
@@ -618,18 +330,18 @@ try {
   }
   function poseGroups() {
     for (const g of groups) {
-      g.q.setFromEuler(euler.set(g.facing.x, g.facing.y, 0, "YXZ"))
+      g.q = facing(g.facing.x, g.facing.y)
       // Tilting a wide sculpture must not lower its corners through its floor.
       let lowest = -Infinity
       for (const x of [-1, 1]) for (const y of [-1, 1]) for (const z of [-1, 1]) {
-        v.set(x * g.data.w * g.scale / 2, y * g.data.h * g.scale / 2, z * g.scale * .6).applyQuaternion(g.q)
+        const v = rotate(g.q, x * g.data.w * g.scale / 2, y * g.data.h * g.scale / 2, z * g.scale * .6)
         lowest = Math.max(lowest, innerHeight - g.cy - v.y + v.z * viewSlope)
       }
       const lift = Math.max(0, lowest - (g.floorDoc - scrollY - 8))
       g.lift = lift
       for (const id of g.ids) {
         const p = pieces[id]
-        v.set((p.x - g.data.w / 2) * g.scale, (g.data.h / 2 - p.y) * g.scale, p.localZ * g.scale).applyQuaternion(g.q)
+        const v = rotate(g.q, (p.x - g.data.w / 2) * g.scale, (g.data.h / 2 - p.y) * g.scale, p.localZ * g.scale)
         p.homeX = g.cx + v.x; p.homeY = g.cy + lift + v.y; p.homeZ = v.z
         if (p.body) continue
         p.s = g.scale
@@ -643,30 +355,26 @@ try {
     const charge = chargeLevel(drag, now)
     stage.dataset.charge = charge.toFixed(3)
     stage.dataset.interaction = drag ? (drag.moved ? 'sweeping' : 'charging') : 'idle'
-    for (const mesh of [...meshes, ...edgeMeshes]) mesh.visible = mesh.userData.group.visible
     for (const p of pieces) {
       if (!p.group.visible && p.group.renderKey && !p.returning) continue
-      let x = p.px, y = innerHeight - p.py, z = p.pz
+      let x = p.px, y = innerHeight - p.py, z = p.pz, q = p.group.q
       if (p.body) {
         const b = p.body
         x = b.position.x; y = innerHeight - (b.position.y - scrollY); z = b.position.z
-        q.set(-b.quaternion.x, b.quaternion.y, -b.quaternion.z, b.quaternion.w)
-      } else {
-        q.copy(p.group.q)
-        if (p.returning) {
-          const r = p.returning, u = T.MathUtils.clamp((now - r.start) / r.duration, 0, 1)
-          // Travel directly from the current pile pose to the live home pose.
-          // Row-relative origins keep the return attached during scroll/resize.
-          const eased = u * u * u * u
-          x = T.MathUtils.lerp(r.from.x * innerWidth, p.px, eased)
-          const originY = p.group.floorDoc + r.from.y - scrollY
-          y = innerHeight - T.MathUtils.lerp(originY, p.py, eased)
-          z = T.MathUtils.lerp(r.from.z, p.pz, eased)
-          q.copy(r.from.q).slerp(p.group.q, eased)
-          p.s = T.MathUtils.lerp(r.scale, p.group.scale, eased)
-          if (u === 1) {
-            p.returning = null; returning--
-          }
+        q = { x: -b.quaternion.x, y: b.quaternion.y, z: -b.quaternion.z, w: b.quaternion.w }
+      } else if (p.returning) {
+        const r = p.returning, u = clamp((now - r.start) / r.duration, 0, 1)
+        // Travel directly from the current pile pose to the live home pose.
+        // Row-relative origins keep the return attached during scroll/resize.
+        const eased = u * u * u * u
+        x = lerp(r.from.x * innerWidth, p.px, eased)
+        const originY = p.group.floorDoc + r.from.y - scrollY
+        y = innerHeight - lerp(originY, p.py, eased)
+        z = lerp(r.from.z, p.pz, eased)
+        q = slerp(r.from.q, p.group.q, eased)
+        p.s = lerp(r.scale, p.group.scale, eased)
+        if (u === 1) {
+          p.returning = null; returning--
         }
       }
       if (charge > 0 && !reducedMotion.matches && !p.body && !p.returning && p.group === drag?.group) {
@@ -679,20 +387,11 @@ try {
         z += Math.cos(now * .072 + p.id) * amplitude * .5
       }
       p.screenX = x; p.screenY = innerHeight - y + z * viewSlope
-      dummy.position.set(x, y, z); dummy.quaternion.copy(q); dummy.scale.setScalar(p.s); dummy.updateMatrix()
-      p.batch.bricks.setMatrixAt(p.slot, dummy.matrix)
-
+      gfx.place(p, x, y, z, p.s, q)
     }
-    for (const mesh of meshes) if (mesh.userData.group.visible || !mesh.userData.group.renderKey) mesh.instanceMatrix.needsUpdate = true
     for (const g of groups) {
-      const revealed = g.ids.some(id => pieces[id].body || pieces[id].returning)
-      g.recess.visible = g.visible && revealed
-      v.set(0, 0, -g.scale * .64).applyQuaternion(g.q)
-      g.recess.position.set(g.cx + v.x, g.cy + g.lift + v.y, v.z)
-      g.recess.quaternion.copy(g.q)
-      g.recess.scale.setScalar(g.scale)
-      g.recess.material.uniforms.edgeStep.value.set(.65 / (g.scale * (g.data.w + 4)), .65 / (g.scale * (g.data.h + 4)))
-      g.el.dataset.recess = revealed ? 'visible' : 'hidden'
+      g.revealed = g.ids.some(id => pieces[id].body || pieces[id].returning)
+      g.el.dataset.recess = g.revealed ? 'visible' : 'hidden'
     }
     stage.dataset.ghosts = pieces.filter(p => p.body || p.returning).length
     drawScene(now)
@@ -751,11 +450,11 @@ try {
     brickAudio.flush()
     paint(now)
     measurements.push(performance.now() - measureStart)
-    if (measurements.length === 30) { stage.dataset.performance = JSON.stringify({ cpuMs: +(measurements.reduce((a,b) => a+b,0) / 30).toFixed(2), bodies: loose.length, awake: loose.filter(p => p.group.visible && p.body.sleepState !== C.Body.SLEEPING).length, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }); measurements = [] }
+    if (measurements.length === 30) { stage.dataset.performance = JSON.stringify({ cpuMs: +(measurements.reduce((a,b) => a+b,0) / 30).toFixed(2), bodies: loose.length, awake: loose.filter(p => p.group.visible && p.body.sleepState !== C.Body.SLEEPING).length }); measurements = [] }
     const awake = loose.filter(p => p.group.visible && p.body.sleepState !== C.Body.SLEEPING).length
     const active = returning || drag || groups.some(g => Math.abs(g.facing.tx - g.facing.x) + Math.abs(g.facing.ty - g.facing.y) > .0002) || awake
     if (active) frame = requestAnimationFrame(tick)
-    else stage.dataset.performance = JSON.stringify({ cpuMs: +(performance.now() - measureStart).toFixed(2), bodies: loose.length, awake, idle: true, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles })
+    else stage.dataset.performance = JSON.stringify({ cpuMs: +(performance.now() - measureStart).toFixed(2), bodies: loose.length, awake, idle: true })
   }
   function requestDraw() { if (!frame && !document.hidden) { last = performance.now(); frame = requestAnimationFrame(tick) } }
   function syncPhysicsBody(body, visible) {
@@ -882,7 +581,7 @@ try {
         const b = p.body
         p.returning = {
           from: { x: b.position.x / innerWidth, y: b.position.y - p.group.floorDoc, z: b.position.z,
-            q: new T.Quaternion(-b.quaternion.x, b.quaternion.y, -b.quaternion.z, b.quaternion.w) },
+            q: { x: -b.quaternion.x, y: b.quaternion.y, z: -b.quaternion.z, w: b.quaternion.w } },
           start: now + (p.id % 11) * 6, duration: 700, scale: p.s,
         }
         returning++
@@ -911,7 +610,7 @@ try {
       const x = p.body ? p.body.position.x : p.px, y = p.body ? p.body.position.y - scrollY + p.body.position.z * viewSlope : p.py + p.pz * viewSlope
       const radius = Math.max(30, Math.min(44, p.s * 7))
       if (y < -radius || y > innerHeight + radius) continue
-      const t = T.MathUtils.clamp(((x - ax) * dx + (y - ay) * dy) / lengthSquared, 0, 1)
+      const t = clamp(((x - ax) * dx + (y - ay) * dy) / lengthSquared, 0, 1)
       const cx = ax + t * dx, cy = ay + t * dy
       const distance = Math.hypot(Math.max(0, Math.abs(x - cx) - p.s * p.nx * .42), Math.max(0, Math.abs(y - cy) - p.s * p.ny * .42))
       if (distance >= radius) continue
@@ -926,7 +625,7 @@ try {
         p.body.velocity.x += (vx - p.body.velocity.x) * blend
         p.body.velocity.y += (vy - p.body.velocity.y) * blend
       }
-      p.body.angularVelocity.z += T.MathUtils.clamp((dx * .015 - dy * .008) * weight, -.7, .7)
+      p.body.angularVelocity.z += clamp((dx * .015 - dy * .008) * weight, -.7, .7)
     }
     requestDraw()
     return dislodged
@@ -988,8 +687,8 @@ try {
   addEventListener('scroll', () => { layoutDirty = true; requestDraw() }, { passive: true })
   addEventListener('resize', () => {
     for (const g of groups) g.renderKey = ''
-    bounds(); updateCamera(); sizeShadows()
-    renderer.setSize(innerWidth, innerHeight); lightStudio(); layoutDirty = true; requestDraw()
+    bounds()
+    lightStudio(); layoutDirty = true; requestDraw()
   })
   const textLayoutObserver = new ResizeObserver(() => {
     stage.dataset.geometry = ''; layoutDirty = true; requestDraw()
@@ -1001,7 +700,7 @@ try {
     if (document.hidden && drag) release({ pointerId: drag.pointerId })
     if (!document.hidden) requestDraw()
   })
-  renderer.domElement.addEventListener('webglcontextlost', e => {
+  gfx.canvas.addEventListener('webglcontextlost', e => {
     document.body.classList.add('bricks-unavailable')
     e.preventDefault(); document.body.classList.remove('bricks-ready'); stage.style.display = 'none'; for (const g of groups) g.canvas.style.display = 'none'
     status.textContent = '3D paused. Reload to play again.'
@@ -1014,13 +713,9 @@ try {
   }
   function applyTheme() {
     const dark = document.documentElement.classList.contains('dark')
-    ambient.intensity = dark ? .7 : .9
-    fill.intensity = dark ? 1.4 : 1.8
-    compositeMaterial.uniforms.dark.value = dark ? 1 : 0
-    for (const g of groups) {
-      g.recess.material.uniforms.dark.value = dark ? 1 : 0
-      g.renderKey = ''
-    }
+    gfx.light.level = dark ? [2, 1.4, .7] : [2, 1.8, .9]
+    gfx.light.dark = dark ? 1 : 0
+    for (const g of groups) g.renderKey = ''
     requestDraw()
   }
   let dark = document.documentElement.classList.contains('dark')
@@ -1030,10 +725,6 @@ try {
   }).observe(document.documentElement, {attributes:true, attributeFilter:['class']})
   applyTheme()
   bounds(); lightStudio(); layout(); paint()
-  // Compile the recess shader now; otherwise the first scatter stalls on it.
-  for (const g of groups) g.recess.visible = true
-  renderer.compile(scene, camera)
-  for (const g of groups) g.recess.visible = false
   document.body.classList.add('bricks-ready'); for (const g of groups) g.el.disabled = false
   status.textContent = ''
 } catch (error) {
