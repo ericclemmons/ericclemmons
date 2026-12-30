@@ -200,3 +200,5 @@ Procfile          text
 
 # Ignore files (like .npmignore or .gitignore)
 *.*ignore         text
+*.wasm binary
+package.lock binary
