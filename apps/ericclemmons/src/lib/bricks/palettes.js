@@ -1,0 +1,7 @@
+export const PALETTES = {
+  name: [0xffd500], cloudflare: [0xff8b00],
+  testdriver: [0xb0ce31, 0x29302c, 0xf4f1e5], honor: [0xedb42e],
+  stripe: [0x8b80cd], aws: [0x344650, 0xe8a035],
+  starbucks: [0x16654e, 0xf0eee2], higher: [0xe54937, 0xbcb4ab],
+  whitefence: [0x1682b0, 0x7b9d56],
+}

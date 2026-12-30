@@ -1,4 +1,4 @@
-// Bodies and scenery as JS objects over the flat memory that physics/brick.blood steps.
+// Bodies and scenery as JS objects over the flat memory that bricks/brick.blood steps.
 // Word offsets of `Sim` in brick.blood: change them together (loadPhysics checks the total size).
 import wasmUrl from './bricks.wasm?url'
 const BO=8,BW=36,SO=64808,SW=20,FO=124808,FW=20,END=831744

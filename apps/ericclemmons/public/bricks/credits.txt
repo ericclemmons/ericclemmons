@@ -1,6 +1,6 @@
 # LDraw tile attribution
 
-Official LDraw geometry from https://library.ldraw.org/. Source part definitions are retained in src/lib/bricks/ldraw.json. Loaded with Three.js LDrawLoader, reoriented, and given 3× tile depth for the interactive homepage. Curved corners combine parts 27507, 79393, 27925, and 25269.
+Official LDraw geometry from https://library.ldraw.org/. Source part definitions are retained in bricks/ldraw.json. Loaded with Three.js LDrawLoader by bricks/bake.mjs, reoriented, and given 3× tile depth for the interactive homepage. Curved corners combine parts 27507, 79393, 27925, and 25269.
 
 - 3070b.dat: Chris Dee [cwdee]; Licensed under CC BY 4.0 : see CAreadme.txt
 - s/3070bs01.dat: Chris Dee [cwdee]; Licensed under CC BY 4.0 : see CAreadme.txt
